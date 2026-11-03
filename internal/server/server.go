@@ -35,7 +35,7 @@ func Run(ctx context.Context, c config.Config, confine func() error) error {
 	defer udp.Close()
 	h := rdns.New(c)
 	ds := []*mdns.Server{{Listener: tcp, Handler: h, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}, {PacketConn: udp, Handler: h, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, UDPSize: 1232}}
-	s := &http.Server{Handler: proxy.New(router.New(c.Routes)), BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 1 << 20}
+	s := &http.Server{Handler: proxy.New(router.NewConfigured(c)), BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 1 << 20}
 	if confine != nil {
 		if e = confine(); e != nil {
 			return e
