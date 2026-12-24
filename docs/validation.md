@@ -46,7 +46,26 @@ The referenced run measured 50 native-OS-resolved concurrent requests at about 2
 
 `test/container/run.sh` runs the Linux lifecycle, management, CoreDNS coexistence and privilege-drop suites in disposable Apple Container guests on Apple silicon. See [its guide](../test/container/README.md). Guests are Ubuntu 24.04/arm64 with a kernel rebuilt to add dummy interfaces; hosted Ubuntu amd64 and macOS arm64 jobs remain the release gate.
 
-All four suites passed on 2026-12-24 for the 0.1.2 candidate: packaged lifecycle and offline runtime; 0.1.1 migration, owner enrollment without further sudo, dashboard sessions, native update, rollback and cleanup; CoreDNS 1.15.0 on port 53 delegating to Raymond on port 1053; and the unit suites as root and as an ordinary account.
+All six suites passed on 2026-12-25 for candidate `e6c8435`: packaged lifecycle and offline runtime; a full virtual machine restart after which the service, manager and DNS returned without help; the install experience; 0.1.1 migration, enrollment, dashboard sessions, native update, rollback and cleanup; CoreDNS 1.15.0 on port 53 delegating to Raymond on port 1053; and the unit suites as root and as an ordinary account. A physical machine or Mac restart has not been tested.
+
+### Measured install and upgrade times
+
+Candidate `e6c8435`, single runs from local archives, without download or typing a password:
+
+| Step | Ubuntu 24.04/amd64, GitHub runner | Ubuntu 24.04/arm64, local virtual machine |
+| --- | --- | --- |
+| Fresh install, service running | 2.0 s | 1.3 s |
+| Nothing installed to first wildcard route | 3.6 s | 2.3 s |
+| Repeated install | 1.8 s | 1.5 s |
+| Managed upgrade | 2.4–2.9 s | 1.4–1.6 s |
+| Failed upgrade, rolled back | 4.3 s | 2.2 s |
+| Uninstall | 1.1 s | 0.5 s |
+
+Downloading, verifying and installing only the published 0.1.1 executable took 3.0–3.6 s on one macOS/arm64 workstation. The acceptance test fails above 1 minute for installation or 2 minutes to the first route. macOS timings are in the `TIMING` lines of each macOS **smoke** job.
+
+### Homebrew
+
+`scripts/test-homebrew.sh` passed on macOS/arm64 for the same candidate: install 0.1.1, upgrade, reinstall, uninstall, `brew style`, `brew audit --strict` and `brew test`, with the user configuration preserved. The macOS **smoke** job additionally runs `raymond setup` and `raymond uninstall` from the Homebrew copy.
 
 Native macOS 15/arm64 and Ubuntu 24.04/amd64 results for this candidate are in the [release pull request's checks](https://github.com/cbspire/raymond/pull/10/checks). Beyond the lifecycle table above, they cover the macOS privilege drop, log permissions and rotation, a custom DNS port beside another DNS server, and waiting for launchd to finish stopping a service. Tagging runs the same jobs again on the exact release commit.
 
