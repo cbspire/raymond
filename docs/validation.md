@@ -48,7 +48,7 @@ The referenced run measured 50 native-OS-resolved concurrent requests at about 2
 
 All four suites passed on 2026-12-24 for the 0.1.2 candidate: packaged lifecycle and offline runtime; 0.1.1 migration, owner enrollment without further sudo, dashboard sessions, native update, rollback and cleanup; CoreDNS 1.15.0 on port 53 delegating to Raymond on port 1053; and the unit suites as root and as an ordinary account.
 
-Not yet run for this candidate: every native macOS check, including the privilege drop, log permissions and custom DNS port installation, and native Ubuntu amd64. Run the **Privileged OS integration** workflow before tagging.
+Native macOS 15/arm64 and Ubuntu 24.04/amd64 results for this candidate are in the [release pull request's checks](https://github.com/cbspire/raymond/pull/10/checks). Beyond the lifecycle table above, they cover the macOS privilege drop, log permissions and rotation, a custom DNS port beside another DNS server, and waiting for launchd to finish stopping a service. Tagging runs the same jobs again on the exact release commit.
 
 ## Distribution and release checks
 

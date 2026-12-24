@@ -449,8 +449,9 @@ func TestNativeManagedLifecycle(t *testing.T) {
 		t.Fatal("owner CLI was not updated")
 	}
 	runUpdate("0.1.3", os.Getenv("RAYMOND_NEXT_BINARY"), true)
-	if state().Version != "0.1.2" {
-		t.Fatal("failed upgrade did not restore manager")
+	// Rollback restarts the manager last, so its socket may take a moment to return.
+	if e := waitVersion(ctx, metadata, "0.1.2"); e != nil {
+		t.Fatal("failed upgrade did not restore manager", e)
 	}
 	if out := ownerCommand(t, owner, cli, "version"); !strings.Contains(string(out), "raymond 0.1.2 (") {
 		t.Fatal("failed upgrade did not restore owner CLI")

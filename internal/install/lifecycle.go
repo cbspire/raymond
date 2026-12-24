@@ -3,6 +3,7 @@ package install
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -62,6 +63,24 @@ func runNative(quiet bool, name string, args ...string) error {
 		return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), e)
 	}
 	return nil
+}
+
+// bootout removes a launchd service and waits until launchd has forgotten it.
+// launchctl can return while the old process is still exiting; a start in that
+// window would find the dying service loaded and never launch its replacement.
+func bootout(service string) error {
+	e := native("launchctl", "bootout", service)
+	// launchd kills a service that ignores SIGTERM after 20 seconds by default.
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if probeNative("launchctl", "print", service) != nil {
+			return nil
+		}
+		var exit *exec.ExitError
+		if e != nil && (!errors.As(e, &exit) || exit.ExitCode() != int(syscall.EINPROGRESS)) {
+			return e
+		}
+	}
+	return fmt.Errorf("launchd did not finish stopping %s", service)
 }
 func trusted(path string) error {
 	return trustedFor(path, 0)
@@ -420,7 +439,7 @@ func controlLocked(action string) error {
 		}
 		return native("launchctl", "bootstrap", "system", "/Library/LaunchDaemons/dev.raymond.plist")
 	case "stop":
-		return native("launchctl", "bootout", "system/dev.raymond")
+		return bootout("system/dev.raymond")
 	case "restart":
 		if e := ensureAliasesLocked(); e != nil {
 			return e
@@ -478,7 +497,7 @@ func uninstallMode(preserveBinary bool) error {
 		}
 	case "darwin":
 		if probeNative("launchctl", "print", "system/dev.raymond") == nil {
-			if e = native("launchctl", "bootout", "system/dev.raymond"); e != nil {
+			if e = bootout("system/dev.raymond"); e != nil {
 				return e
 			}
 		}

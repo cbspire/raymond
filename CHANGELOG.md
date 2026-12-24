@@ -25,6 +25,7 @@
 - DNS returns an empty NOERROR answer for zone names and empty non-terminals, and an SOA record at the zone apex. Unknown names still return NXDOMAIN.
 - Release archives are byte-identical when rebuilt from the same commit and toolchain.
 - The installer works with Ubuntu's default umask, which previously made setup refuse `~/.local/bin`.
+- On macOS, setup and upgrades wait for the old service to exit, which previously could make an upgrade fail and roll back.
 - Update Go modules, React, Vite, TypeScript, Tailwind and release tooling, and move to the maintained `go.yaml.in/yaml/v3` module.
 
 ### Upgrade notes

@@ -224,7 +224,7 @@ func uninstallManagementLocked() error {
 			}
 		}
 	} else if probeNative("launchctl", "print", "system/dev.raymond.manager") == nil {
-		if e = native("launchctl", "bootout", "system/dev.raymond.manager"); e != nil {
+		if e = bootout("system/dev.raymond.manager"); e != nil {
 			return e
 		}
 	}

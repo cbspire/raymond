@@ -14,6 +14,7 @@ CGO_ENABLED=0 go build -trimpath -o "$root/bin/raymond-manager-candidate" ./cmd/
 CGO_ENABLED=0 go build -trimpath -ldflags='-X main.version=0.1.2' -o "$root/bin/raymond-manager-update" ./cmd/raymond
 CGO_ENABLED=0 go build -trimpath -ldflags='-X main.version=0.1.3' -o "$root/bin/raymond-manager-next" ./cmd/raymond
 CGO_ENABLED=1 go test -c -tags osintegration -o "$root/bin/raymond-manager-acceptance" ./internal/manager
+CGO_ENABLED=1 go test -c -tags osintegration -o "$root/bin/raymond-install-acceptance" ./internal/install
 # Ubuntu may also have Go in /usr/bin. Use a whitelist containing only the
 # native installer tools, proving that the product never invokes a Go runtime.
 native_bin=$(mktemp -d)
@@ -35,4 +36,9 @@ sudo env PATH="$native_bin" \
   RAYMOND_UPDATE_BINARY="$root/bin/raymond-manager-update" \
   RAYMOND_NEXT_BINARY="$root/bin/raymond-manager-next" \
   "$root/bin/raymond-manager-acceptance" -test.v -test.run '^TestNativeManagedLifecycle$' -test.timeout=10m 2>&1 | tee -a "$root/acceptance.log" || status=1
+
+if [ "$(uname -s)" = Darwin ]; then
+  sudo env PATH="$native_bin" RAYMOND_PRIVILEGED_SMOKE=1 \
+    "$root/bin/raymond-install-acceptance" -test.v -test.run '^TestNativeBootoutWaitsForExit$' -test.timeout=3m 2>&1 | tee -a "$root/acceptance.log" || status=1
+fi
 exit "$status"
