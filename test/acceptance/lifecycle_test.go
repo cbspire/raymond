@@ -526,11 +526,15 @@ func TestInstalledLifecycle(t *testing.T) {
 	assertLoopbackListeners(t, old)
 	rss := must(t, nativePath("ps"), "-o", "rss=", "-p", strconv.Itoa(old))
 	t.Logf("daemon RSS KiB: %s", strings.TrimSpace(string(rss)))
-	if runtime.GOOS == "linux" {
-		user := strings.TrimSpace(string(must(t, nativePath("ps"), "-o", "user=", "-p", strconv.Itoa(old))))
-		if user == "root" {
-			t.Fatal("Linux service unexpectedly runs as root")
+	if user := strings.TrimSpace(string(must(t, nativePath("ps"), "-o", "user=", "-p", strconv.Itoa(old)))); user == "root" || user == "" {
+		t.Fatalf("proxy service must not keep root after binding: %q", user)
+	}
+	if runtime.GOOS == "darwin" {
+		if st, e := os.Stat("/var/log/raymond.log"); e != nil || st.Mode().Perm() != 0640 {
+			t.Fatalf("service log must be private to administrators: %v %v", st, e)
 		}
+	}
+	if runtime.GOOS == "linux" {
 		caps := strings.TrimSpace(string(must(t, nativePath("systemctl"), "show", "--property=CapabilityBoundingSet", "--value", "raymond.service")))
 		if caps != "cap_net_bind_service" {
 			t.Fatalf("excess Linux service capabilities: %s", caps)

@@ -89,3 +89,25 @@ func streamLogs(ctx context.Context, name string, args []string, stdout, stderr 
 	}
 	return nil
 }
+
+// ProtectLog limits launchd's log file to root and administrators: request paths
+// can be sensitive to other local accounts. It changes only the already open
+// descriptor, and only a root-owned regular file. systemd's journal has its own ACL.
+func ProtectLog(f *os.File) error {
+	if runtime.GOOS != "darwin" || os.Geteuid() != 0 {
+		return nil
+	}
+	st, e := f.Stat()
+	if e != nil {
+		return e
+	}
+	identity, ok := st.Sys().(*syscall.Stat_t)
+	if !st.Mode().IsRegular() || !ok || identity.Uid != 0 {
+		return nil
+	}
+	const admin = 80
+	if e = f.Chown(0, admin); e != nil {
+		return e
+	}
+	return f.Chmod(0640)
+}

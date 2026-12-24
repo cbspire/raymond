@@ -27,7 +27,7 @@ func TestGeneratedConfigServesDashboard(t *testing.T) {
 	fixtureListeners(t, &c)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- server.Run(ctx, c) }()
+	go func() { done <- server.Run(ctx, c, nil) }()
 	defer func() {
 		cancel()
 		select {

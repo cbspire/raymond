@@ -90,7 +90,7 @@ func ParseRequestLog(line string) map[string]any {
 		}
 		result[key] = value
 	}
-	for _, key := range []string{"io", "duration_ms"} {
+	for _, key := range []string{"bytes", "duration_ms"} {
 		if n, e := strconv.ParseFloat(fields[key], 64); e == nil && n >= 0 && !math.IsInf(n, 0) && !math.IsNaN(n) {
 			result[key] = n
 		}

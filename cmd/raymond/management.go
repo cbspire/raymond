@@ -68,12 +68,23 @@ func managedCommand(client *control.Client, request control.Request) error {
 	return nil
 }
 func dashboardCommand(args []string) error {
-	if len(args) != 0 || os.Geteuid() == 0 {
-		return fmt.Errorf("run raymond dashboard as the enrolled ordinary account, without arguments")
+	revoke := len(args) == 1 && args[0] == "--revoke"
+	if (len(args) != 0 && !revoke) || os.Geteuid() == 0 {
+		return fmt.Errorf("run raymond dashboard [--revoke] as the enrolled ordinary account")
 	}
 	client, e := control.OwnerClient()
 	if e != nil {
 		return fmt.Errorf("dashboard access unavailable; run raymond setup: %w", e)
+	}
+	if revoke {
+		defer client.HTTP.CloseIdleConnections()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if e = client.Call(ctx, http.MethodDelete, control.Prefix+"session", nil, nil); e != nil {
+			return e
+		}
+		fmt.Println("All dashboard sessions were revoked. Run raymond dashboard to authorize a browser again.")
+		return nil
 	}
 	return openDashboard(client, openBrowser)
 }

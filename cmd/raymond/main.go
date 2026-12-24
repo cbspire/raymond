@@ -8,6 +8,7 @@ import (
 	"github.com/cbspire/raymond/internal/diagnostics"
 	"github.com/cbspire/raymond/internal/install"
 	"github.com/cbspire/raymond/internal/manager"
+	"github.com/cbspire/raymond/internal/privilege"
 	"github.com/cbspire/raymond/internal/server"
 	"os"
 	"os/signal"
@@ -26,7 +27,13 @@ func foreground(path string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return server.Run(ctx, c)
+	// Only binding and reading the proxy credential may need root. DNS and HTTP
+	// parsing never do.
+	var confine func() error
+	if os.Geteuid() == 0 {
+		confine = privilege.Drop
+	}
+	return server.Run(ctx, c, confine)
 }
 func userFileArg(args []string, flag string) (string, error) {
 	if len(args) == 0 {
@@ -100,6 +107,9 @@ func run(args []string) error {
 		if len(args) != 1 {
 			break
 		}
+		if e := install.ProtectLog(os.Stderr); e != nil {
+			return e
+		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return manager.Run(ctx, version)
@@ -152,6 +162,9 @@ func run(args []string) error {
 			return e
 		}
 		if e := install.EnsureAliases(); e != nil {
+			return e
+		}
+		if e := install.ProtectLog(os.Stderr); e != nil {
 			return e
 		}
 		return foreground(install.ConfigPath)

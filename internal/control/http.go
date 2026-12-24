@@ -123,6 +123,19 @@ func Handler(b Backend, a *Auth, owner, proxy string) http.Handler {
 		switch {
 		case r.URL.Path == Prefix+"session" && r.Method == "GET":
 			JSON(w, 200, map[string]string{"csrf": csrf})
+		case r.URL.Path == Prefix+"session" && r.Method == "DELETE":
+			// A browser ends only its own session; the enrolled owner ends all of them.
+			var e error
+			if isOwner {
+				e = a.RevokeAll()
+			} else {
+				e = a.Revoke(r.Header.Get(SessionHeader))
+			}
+			if e != nil {
+				Failure(w, &Error{500, "could not revoke dashboard access"})
+				return
+			}
+			JSON(w, 200, map[string]bool{"revoked": true})
 		case r.URL.Path == Prefix+"state" && r.Method == "GET":
 			s, e := b.State(r.Context())
 			if e != nil {
