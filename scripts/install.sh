@@ -114,4 +114,4 @@ case ":$PATH:" in
     printf 'Open a new terminal to use raymond, or run: %s\n' "$path_line"
     ;;
 esac
-printf '%s\n' 'Ready: http://raymond.test' 'Upgrade later with: raymond upgrade'
+printf '%s\n' 'Ready. Open the dashboard with: raymond dashboard' 'Upgrade later with: raymond upgrade'

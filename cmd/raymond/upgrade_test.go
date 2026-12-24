@@ -39,6 +39,10 @@ type upgradeBackend struct {
 	requests   []control.Request
 }
 
+func (b *upgradeBackend) ActiveConfig() (config.Config, error) {
+	s, e := b.State(context.Background())
+	return s.Active.Config, e
+}
 func (b *upgradeBackend) State(context.Context) (control.State, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

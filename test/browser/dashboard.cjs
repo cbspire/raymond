@@ -40,7 +40,7 @@ const server = http.createServer((req,res) => {
  const errors = [];
  page.on('pageerror',error => errors.push(error.message));
  let config = {version:1,dns:{zones:['test','localhost'],listen:'127.0.0.2:53'},proxy:{listen:'127.0.0.3:80'},routes:[{domain:'studio.test',target:'127.0.0.1:3000'},{domain:'api.test',target:'127.0.0.1:8080'},{domain:'docs.test',target:'127.0.0.1:4321'},{domain:'*.sites.test',target:'127.0.0.1:8025'}]};
- let revision = 'a'.repeat(64), operations = [], conflict = false, disconnected = false, pending = false, recoveryOperation, invalidSaved=false, redirectState=false, sessionExchanges=0;
+ let revision = 'a'.repeat(64), operations = [], conflict = false, disconnected = false, pending = false, recoveryOperation, invalidSaved=false, redirectState=false, sessionExchanges=0, signedOut=false;
  const apiFixture = async route => {
   const request = route.request(), endpoint = new URL(request.url()).pathname.slice(8);
   let data, status = 200;
@@ -53,7 +53,8 @@ const server = http.createServer((req,res) => {
   if (exchange) {
    assert.equal(request.postDataJSON().token,'fixture-launch');sessionExchanges++;
    data = {csrf:'test-csrf',session:'test-session'};
-  } else if (endpoint === 'session') data = {csrf:'test-csrf'};
+  } else if (endpoint === 'session' && request.method() === 'DELETE') {assert.equal(request.headers()['x-raymond-csrf'],'test-csrf');signedOut=true;data={revoked:true};}
+  else if (endpoint === 'session') data = {csrf:'test-csrf'};
   else if (endpoint === 'state' && redirectState) {await route.fulfill({status:302,headers:{Location:origin+'/redirect-target'}});return;}
   else if (endpoint === 'state') data = {version:'0.1.2-preview',platform:'linux/amd64',running:true,saved:{config:invalidSaved?{version:0,dns:{zones:null,listen:""},proxy:{listen:""},routes:null}:config,revision,error:invalidSaved?"Invalid YAML":undefined},active:{config,revision},pending:pending||invalidSaved,operation:recoveryOperation};
   else if (endpoint === 'operations' && request.method() === 'POST') {
@@ -179,6 +180,16 @@ const server = http.createServer((req,res) => {
  let followedRedirect=false;await page.route('**/redirect-target',async route => {followedRedirect=true;await route.fulfill({status:200,json:{}});});
  redirectState=true;await page.reload();await page.getByText(/Open this page with raymond dashboard/).waitFor();assert.equal(followedRedirect,false,'management fetches must not follow redirects');
  redirectState=false;
+ await page.getByRole('button',{name:'DNS & settings',exact:true}).click();
+ await page.getByLabel('Dashboard hostname').fill('home.test');
+ await page.getByRole('button',{name:'Keep changes in draft'}).click();
+ await page.getByText('settings changed').waitFor();
+ await page.getByRole('button',{name:'Discard',exact:true}).click();
+ assert.equal(await page.getByLabel('Dashboard hostname').inputValue(),'raymond.test','discard must restore the hostname field');
+ await page.getByRole('button',{name:'System',exact:true}).click();
+ await page.getByRole('button',{name:'Sign out',exact:true}).click();await page.getByText(/Signed out/).waitFor();
+ assert.ok(signedOut);assert.equal(await page.evaluate(() => sessionStorage.getItem('raymond-session')),null);
+ await page.evaluate(() => sessionStorage.setItem('raymond-session','test-session'));
  pending = true; await page.reload(); await page.getByText('Saved changes are waiting to be applied.').waitFor();
  disconnected = true; await page.reload(); await page.getByText(/Management unavailable/).waitFor();
  assert.equal(await page.locator('#stop').isEnabled(),false);

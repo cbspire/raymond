@@ -52,14 +52,14 @@ func Handler(b Backend, a *Auth, owner, proxy string) http.Handler {
 			return
 		}
 		if !isOwner {
-			state, err := b.State(r.Context())
-			if err != nil || state.Active.Error != "" {
+			active, err := b.ActiveConfig()
+			if err != nil {
 				Failure(w, &Error{503, "active dashboard configuration unavailable"})
 				return
 			}
-			origin := state.Active.Config.DashboardOrigin()
+			origin := active.DashboardOrigin()
 			authority := strings.TrimPrefix(origin, "http://")
-			validHost := r.Host == authority || (authority == state.Active.Config.DashboardHost() && r.Host == authority+":80")
+			validHost := r.Host == authority || (authority == active.DashboardHost() && r.Host == authority+":80")
 			if !validHost {
 				Failure(w, &Error{403, "invalid dashboard host"})
 				return

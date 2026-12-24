@@ -37,6 +37,20 @@ func (r *Router) Match(host string) (string, bool) {
 	return "", false
 }
 
+// Contains reports whether any configured name exists at or below host. DNS must
+// not deny a name that has existing descendants.
+func (r *Router) Contains(host string) bool {
+	if config.Within(r.dashboardHost, host) {
+		return true
+	}
+	for _, v := range r.routes {
+		if config.Within(strings.TrimPrefix(v.Domain, "*."), host) {
+			return true
+		}
+	}
+	return false
+}
+
 // NewConfigured snapshots the routes and dashboard hostname from validated config.
 func NewConfigured(c config.Config) *Router {
 	r := New(c.Routes)

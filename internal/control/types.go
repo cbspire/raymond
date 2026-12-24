@@ -62,6 +62,9 @@ type Operation struct {
 	Request Request         `json:"-"`
 }
 type Backend interface {
+	// ActiveConfig is the cheap view used to check Host and Origin before a browser
+	// request is authenticated. It must not start helpers or read owner files.
+	ActiveConfig() (config.Config, error)
 	State(context.Context) (State, error)
 	Submit(context.Context, Request) (Operation, error)
 	GetOperation(string) (Operation, error)

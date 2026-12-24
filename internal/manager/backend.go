@@ -112,6 +112,10 @@ func writeActive(revision string) error {
 	}
 	return control.AtomicJSON(filepath.Join(control.RootDir, "active.json"), activation{Revision: revision, Hash: canonical(v.Config)})
 }
+func (b *Backend) ActiveConfig() (config.Config, error) {
+	v, e := b.Active()
+	return v.Config, e
+}
 func (b *Backend) State(ctx context.Context) (control.State, error) {
 	s := control.State{Enrolled: install.ManagementReady(), Version: b.Version, Platform: runtime.GOOS + "/" + runtime.GOARCH, ConfigPath: b.Metadata.ConfigPath}
 	owned, e := b.Owner(ctx, OwnerRequest{Action: "config-read", Path: b.Metadata.ConfigPath})

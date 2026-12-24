@@ -22,8 +22,11 @@ export function Settings({ dashboard: d }: { dashboard: Dashboard }) {
     if (!values.length || values.some((s) => !/^[a-z0-9.-]+$/.test(s)))
       return d.setNotice("Enter at least one valid DNS zone.");
     const domain = mainDomain.trim().toLowerCase().replace(/\.$/, "");
+    // An untouched legacy default stays implicit, even outside the DNS zones.
+    const implicit =
+      d.draft?.main_domain === undefined && domain === "raymond.test";
     if (
-      !domain ||
+      !implicit &&
       !values.some((zone) => domain === zone || domain.endsWith("." + zone))
     )
       return d.setNotice(
@@ -33,7 +36,7 @@ export function Settings({ dashboard: d }: { dashboard: Dashboard }) {
       (prev) =>
         prev && {
           ...prev,
-          main_domain: domain,
+          main_domain: implicit ? undefined : domain,
           dns: { zones: values, listen: dns.trim() },
           proxy: { listen: proxy.trim(), allow_wildcard_coexistence: coexist },
         },

@@ -73,7 +73,9 @@ export function App() {
   if (
     d.state &&
     d.draft &&
-    (JSON.stringify(d.draft.dns) !== JSON.stringify(d.state.saved.config.dns) ||
+    (d.draft.main_domain !== d.state.saved.config.main_domain ||
+      JSON.stringify(d.draft.dns) !==
+        JSON.stringify(d.state.saved.config.dns) ||
       JSON.stringify(d.draft.proxy) !==
         JSON.stringify(d.state.saved.config.proxy))
   )
@@ -166,7 +168,11 @@ export function App() {
           {tab === "services" && <Services dashboard={d} confirm={confirm} />}
           <div hidden={tab !== "dns"}>
             <Settings
-              key={JSON.stringify([d.draft?.dns, d.draft?.proxy])}
+              key={JSON.stringify([
+                d.draft?.main_domain,
+                d.draft?.dns,
+                d.draft?.proxy,
+              ])}
               dashboard={d}
             />
           </div>

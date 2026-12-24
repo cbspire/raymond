@@ -13,9 +13,13 @@ import (
 	"time"
 )
 
-type stubBackend struct{ calls int }
+type stubBackend struct{ calls, states int }
 
-func (s *stubBackend) State(context.Context) (State, error) { return State{Version: "test"}, nil }
+func (s *stubBackend) ActiveConfig() (config.Config, error) { return config.Config{}, nil }
+func (s *stubBackend) State(context.Context) (State, error) {
+	s.states++
+	return State{Version: "test"}, nil
+}
 func (s *stubBackend) Submit(context.Context, Request) (Operation, error) {
 	s.calls++
 	return Operation{ID: "test", Status: "queued"}, nil
@@ -211,8 +215,28 @@ type configuredBackend struct {
 	config config.Config
 }
 
-func (b *configuredBackend) State(context.Context) (State, error) {
-	return State{Active: ConfigView{Config: b.config}}, nil
+func (b *configuredBackend) ActiveConfig() (config.Config, error) { return b.config, nil }
+
+// State starts a dropped-UID helper; unauthenticated callers must not trigger it.
+func TestUnauthenticatedRequestsDoNotReadState(t *testing.T) {
+	a, err := NewAuth(filepath.Join(t.TempDir(), "auth.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &stubBackend{}
+	h := Handler(b, a, "owner", "proxy")
+	for _, host := range []string{"raymond.test", "attacker.test"} {
+		r := httptest.NewRequest("GET", "http://"+host+Prefix+"state", nil)
+		r.Header.Set("Authorization", "Bearer proxy")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 401 && w.Code != 403 {
+			t.Fatal(w.Code)
+		}
+	}
+	if b.states != 0 {
+		t.Fatal("unauthenticated request read manager state")
+	}
 }
 func TestConfiguredDashboardBrowserBoundary(t *testing.T) {
 	c, err := config.Decode(strings.NewReader("version: 1\nmain_domain: raymond.internal\ndns:\n  zones: [internal]\nproxy:\n  listen: 127.0.0.42:8080\n"))
