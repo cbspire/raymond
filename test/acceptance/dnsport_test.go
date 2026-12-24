@@ -39,18 +39,24 @@ func TestCustomDNSPortCoexistence(t *testing.T) {
 	go func() { _ = tcpServer.ActivateAndServe() }()
 	t.Cleanup(func() { _ = other.Close(); _ = tcp.Close() })
 
-	binary := candidate(t)
+	packaged, e := os.ReadFile(candidate(t))
+	if e != nil {
+		t.Fatal(e)
+	}
 	dir, e := os.MkdirTemp("/var/lib", "raymond-dnsport-")
 	if e != nil {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	// Running as root without sudo's identity, install accepts only root's files.
+	binary := filepath.Join(dir, "raymond")
+	write(t, binary, packaged, 0755)
 	path := filepath.Join(dir, "source.yaml")
 	const zone = "raymond-acceptance.internal"
 	source := "version: 1\nmain_domain: home." + zone + "\ndns:\n  zones: [" + zone + "]\n  listen: 127.0.0.43:%d\nroutes: []\n"
 	write(t, path, []byte(fmt.Sprintf(source, 53)), 0644)
-	if out, e := command(binary, "install", "--config", path); e == nil {
-		t.Errorf("wildcard DNS conflict on port 53 was not refused: %s", out)
+	if out, e := command(binary, "install", "--config", path); e == nil || !strings.Contains(string(out), "wildcard TCP listener conflicts with 127.0.0.43:53") {
+		t.Errorf("wildcard DNS conflict on port 53 was not refused: %v %s", e, out)
 	}
 	write(t, path, []byte(fmt.Sprintf(source, 1053)), 0644)
 	t.Cleanup(func() {

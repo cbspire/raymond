@@ -21,15 +21,18 @@ trap 'rm -rf "$native_bin"' EXIT
 for tool in bash sh uname tar gzip awk mktemp mkdir chmod mv rm cp shasum sha256sum perl; do
   if tool_path=$(command -v "$tool"); then ln -s "$tool_path" "$native_bin/$tool"; fi
 done
+# Run both suites even if one fails, so each run reports complete evidence.
+status=0
 sudo env PATH="$native_bin" \
   GODEBUG=netdns=cgo \
   RAYMOND_PRIVILEGED_SMOKE=1 RAYMOND_ARCHIVE_DIR="$root/dist" \
   RAYMOND_INSTALL_SCRIPT="$root/scripts/install.sh" RAYMOND_TEST_USER="$(id -un)" \
-  "$root/bin/raymond-acceptance" -test.v -test.timeout=8m 2>&1 | tee "$root/acceptance.log"
+  "$root/bin/raymond-acceptance" -test.v -test.timeout=8m 2>&1 | tee "$root/acceptance.log" || status=1
 
 sudo env PATH="$native_bin" \
   RAYMOND_PRIVILEGED_SMOKE=1 RAYMOND_TEST_USER="$(id -un)" \
   RAYMOND_MANAGER_BINARY="$root/bin/raymond-manager-candidate" \
   RAYMOND_UPDATE_BINARY="$root/bin/raymond-manager-update" \
   RAYMOND_NEXT_BINARY="$root/bin/raymond-manager-next" \
-  "$root/bin/raymond-manager-acceptance" -test.v -test.run '^TestNativeManagedLifecycle$' -test.timeout=10m 2>&1 | tee -a "$root/acceptance.log"
+  "$root/bin/raymond-manager-acceptance" -test.v -test.run '^TestNativeManagedLifecycle$' -test.timeout=10m 2>&1 | tee -a "$root/acceptance.log" || status=1
+exit "$status"
