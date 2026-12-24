@@ -1,0 +1,16 @@
+# Apple Container's guest kernel has no dummy interface driver, which Raymond's
+# Linux split DNS needs. Rebuild the same version with only that feature added.
+FROM ubuntu:24.04 AS build
+ARG KERNEL_VERSION
+ARG KERNEL_SHA256
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl xz-utils make gcc libc6-dev flex bison bc libssl-dev libelf-dev perl python3
+WORKDIR /src
+RUN curl -fsSL "https://cdn.kernel.org/pub/linux/kernel/v${KERNEL_VERSION%%.*}.x/linux-${KERNEL_VERSION}.tar.xz" -o linux.tar.xz \
+ && echo "${KERNEL_SHA256}  linux.tar.xz" | sha256sum -c - \
+ && tar -xJf linux.tar.xz --strip-components=1
+COPY guest.config .config
+RUN ./scripts/config --enable DUMMY --disable DEBUG_INFO --enable DEBUG_INFO_NONE --disable DEBUG_INFO_BTF \
+ && make -s olddefconfig && grep -qx CONFIG_DUMMY=y .config \
+ && make -s -j"$(nproc)" Image
+FROM scratch
+COPY --from=build /src/arch/arm64/boot/Image /Image

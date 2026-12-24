@@ -255,7 +255,22 @@ func TestNativeManagedLifecycle(t *testing.T) {
 	defer os.RemoveAll(download)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	old, e := release.NewClient().Download(ctx, "0.1.1", runtime.GOOS, runtime.GOARCH, download)
+	baseline := release.NewClient()
+	// Offline guests supply the published archives; the same verified path reads them.
+	if dir := os.Getenv("RAYMOND_BASELINE_DIR"); dir != "" {
+		baseline.HTTP.Transport = nativeTransport(func(r *http.Request) (*http.Response, error) {
+			name, ok := strings.CutPrefix(r.URL.String(), release.Repo+"/releases/download/0.1.1/")
+			if !ok || strings.Contains(name, "/") {
+				return nil, fmt.Errorf("unexpected baseline request")
+			}
+			f, e := os.Open(filepath.Join(dir, name))
+			if e != nil {
+				return nil, e
+			}
+			return &http.Response{StatusCode: 200, Body: f, Request: r}, nil
+		})
+	}
+	old, e := baseline.Download(ctx, "0.1.1", runtime.GOOS, runtime.GOARCH, download)
 	if e != nil {
 		t.Fatal("download immutable migration baseline", e)
 	}

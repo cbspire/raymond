@@ -28,6 +28,10 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// Hosted runners can own a search domain such as ec2.internal. Raymond correctly
+// refuses to overlap it, so the second fixture zone must not be a bare "internal".
+const secondZone = "raymond-acceptance.internal"
+
 func command(name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -319,11 +323,11 @@ func TestInstalledLifecycle(t *testing.T) {
 		}
 	})
 	configPath := filepath.Join(dir, "source.yaml")
-	c := config.Config{Version: 1, DNS: config.DNS{Zones: []string{"test", "internal"}}}
+	c := config.Config{Version: 1, DNS: config.DNS{Zones: []string{"test", secondZone}}}
 	for i := 0; i < 10; i++ {
 		zone := "test"
 		if i >= 5 {
-			zone = "internal"
+			zone = secondZone
 		}
 		c.Routes = append(c.Routes, config.Route{Domain: fmt.Sprintf("install%d.web.%s", i, zone), Target: fmt.Sprintf("127.0.0.1:%d", 9001+i%2)})
 	}
@@ -615,7 +619,7 @@ func TestInstalledLifecycle(t *testing.T) {
 		}
 	}
 	if runtime.GOOS == "darwin" {
-		for _, path := range []string{"/etc/resolver/test", "/etc/resolver/internal", "/Library/LaunchDaemons/dev.raymond.plist", "/Library/PrivilegedHelperTools/dev.raymond"} {
+		for _, path := range []string{"/etc/resolver/test", "/etc/resolver/" + secondZone, "/Library/LaunchDaemons/dev.raymond.plist", "/Library/PrivilegedHelperTools/dev.raymond"} {
 			if _, e = os.Lstat(path); !os.IsNotExist(e) {
 				t.Error("owned resource remains:", path)
 			}
