@@ -32,6 +32,48 @@ import (
 // refuses to overlap it, so the second fixture zone must not be a bare "internal".
 const secondZone = "raymond-acceptance.internal"
 
+// The daemon has already dropped root, so this proves rotation needs no privilege.
+func checkLogRotation(t *testing.T, c *http.Client) {
+	t.Helper()
+	const path = "/var/log/raymond.log"
+	f, e := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, e = f.WriteString(strings.Repeat("rotation filler line\n", (11<<20)/21))
+	f.Close()
+	if e != nil {
+		t.Fatal(e)
+	}
+	eventually(t, "log rotation", func() error {
+		if e := fetch(c, "first.install0.web.test", 0); e != nil {
+			return e
+		}
+		active, e := os.Stat(path)
+		if e != nil {
+			return e
+		}
+		backup, e := os.Lstat(path + ".1")
+		if e != nil {
+			return e
+		}
+		if active.Size() > 1<<20 || backup.Size() == 0 || backup.Size() > 10<<20 || backup.Mode() != 0640 {
+			return fmt.Errorf("active %d, backup %d %v", active.Size(), backup.Size(), backup.Mode())
+		}
+		return nil
+	})
+	eventually(t, "logging after rotation", func() error {
+		if e := fetch(c, "first.install0.web.test", 0); e != nil {
+			return e
+		}
+		b, e := os.ReadFile(path)
+		if e != nil || !strings.Contains(string(b), "host=first.install0.web.test") {
+			return fmt.Errorf("no request after rotation: %v", e)
+		}
+		return nil
+	})
+}
+
 func command(name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -537,6 +579,7 @@ func TestInstalledLifecycle(t *testing.T) {
 		if st, e := os.Stat("/var/log/raymond.log"); e != nil || st.Mode().Perm() != 0640 {
 			t.Fatalf("service log must be private to administrators: %v %v", st, e)
 		}
+		checkLogRotation(t, httpClient)
 	}
 	if runtime.GOOS == "linux" {
 		caps := strings.TrimSpace(string(must(t, nativePath("systemctl"), "show", "--property=CapabilityBoundingSet", "--value", "raymond.service")))

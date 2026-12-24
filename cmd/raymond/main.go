@@ -107,7 +107,7 @@ func run(args []string) error {
 		if len(args) != 1 {
 			break
 		}
-		if e := install.ProtectLog(os.Stderr); e != nil {
+		if e := install.ManageLog(install.ManagerLogPath); e != nil {
 			return e
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -164,7 +164,7 @@ func run(args []string) error {
 		if e := install.EnsureAliases(); e != nil {
 			return e
 		}
-		if e := install.ProtectLog(os.Stderr); e != nil {
+		if e := install.ManageLog(install.ServiceLogPath); e != nil {
 			return e
 		}
 		return foreground(install.ConfigPath)

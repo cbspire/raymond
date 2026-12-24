@@ -8,12 +8,14 @@
 - Native management broker: after one administrator authorization, `setup`, `start`, `stop`, `restart`, `status`, `doctor`, `logs` and `upgrade` need no further sudo.
 - `main_domain` selects the dashboard hostname, for example `raymond.internal`. Omitting it keeps `raymond.test`.
 - macOS setup accepts a custom DNS port such as `127.0.0.43:1053`, to coexist with CoreDNS or another DNS server. Linux setup stays on port 53.
+- macOS service logs rotate at 10 MiB, keeping one earlier file.
 - Sign out from the dashboard, and `raymond dashboard --revoke` to end every browser session.
 
 ### Security
 
 - The root-started macOS service and foreground `sudo raymond serve` drop to `nobody` before serving.
 - Remove every client-supplied forwarding header, including `Forwarded`, `X-Real-IP`, other `X-Forwarded-*` names and underscore spellings.
+- Publish signed build provenance for release archives.
 - Limit concurrent browser sessions, and restrict the macOS service log to root and administrators.
 - Build with Go 1.27.5, which fixes five reachable `net/http` vulnerabilities, and update vulnerable frontend build tools.
 
@@ -34,8 +36,7 @@
 
 - HTTP only; HTTPS is planned for 0.2.
 - Linux setup needs active systemd-networkd and systemd-resolved.
-- Checksums come from the same release as the archives; there is no independent signature or attestation.
-- The macOS service log is not rotated automatically.
+- The installer and `raymond upgrade` verify checksums, not build attestations.
 - macOS amd64 and Linux arm64 archives are cross-built; hosted native acceptance covers macOS arm64 and Ubuntu amd64.
 
 ## 0.1.1 — 2026-10-30
