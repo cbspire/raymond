@@ -35,7 +35,7 @@ raymond upgrade --version 0.1.1  # A specific release
 
 ## Build from source
 
-Development needs Git, Make and **Go 1.26.10 or a later compatible patched toolchain**. Frontend changes also need Node 22.12+ (`npm ci --prefix web && npm run build --prefix web`); ordinary Go builds use the checked-in embedded assets. The compiled binary does not require Go or another language runtime.
+Development needs Git, Make and **Go 1.27.5 or a later compatible patched toolchain**. Frontend changes also need Node 22.12+ (`npm ci --prefix web && npm run build --prefix web`); ordinary Go builds use the checked-in embedded assets. The compiled binary does not require Go or another language runtime.
 
 ```sh
 git clone https://github.com/cbspire/raymond.git

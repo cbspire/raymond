@@ -24,7 +24,7 @@ jobs:
       - uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
-          version: v2.16.0
+          version: v2.20.7
           args: release --snapshot --clean
       - name: Reviewed disposable-runner OS lifecycle
         env:

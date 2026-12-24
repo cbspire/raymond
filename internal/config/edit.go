@@ -11,8 +11,8 @@ import (
 	"runtime"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
 	"golang.org/x/sys/unix"
-	"gopkg.in/yaml.v3"
 )
 
 func Revision(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }

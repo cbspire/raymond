@@ -33,13 +33,13 @@ The referenced run measured 50 native-OS-resolved concurrent requests at about 2
 
 ## Other verification
 
-- `make check`: format, vet, golangci-lint v2.12.0, unit tests, race detector and static binary build.
+- `make check`: format, vet, golangci-lint v2.16.0, unit tests, race detector and static binary build.
 - `make integration`: ordinary high-port DNS over TCP/UDP and HTTP tests. macOS fixtures use existing localhost sockets; privileged acceptance separately validates the real dedicated aliases.
 - HTTP tests cover large bodies, raw URL preservation, forwarding-header spoofing, streaming, real WebSocket frames, connection reuse and 404/502 behavior.
 - Short fuzz runs completed 210,211 normalization and 134,325 suffix-boundary executions with no failures.
 - Installer fixtures cover OS/architecture selection, pinned/latest versions, failed downloads, missing/ambiguous/corrupted checksums, non-regular archive members, failed executable startup, directory/symlink destinations, and offline archive mode.
 - Ownership tests cover atomic publication, no-overwrite behavior, safe permissions, symlink refusal, changed-file refusal and lifecycle lock exclusion.
-- `govulncheck` passes using the patched Go 1.26.10 minimum. CodeQL is conditional on repository support: private repositories opt in using `RAYMOND_CODEQL_ENABLED=true` after enabling code scanning. Otherwise its job is explicitly skipped and the summary explains the missing coverage.
+- `govulncheck` passes using the patched Go 1.27.5 minimum. CodeQL is conditional on repository support: private repositories opt in using `RAYMOND_CODEQL_ENABLED=true` after enabling code scanning. Otherwise its job is explicitly skipped and the summary explains the missing coverage.
 - Pinned actionlint and shell syntax checks pass. Four GoReleaser archives and SHA-256 manifests are built for darwin/linux × amd64/arm64. Native acceptance covers darwin/arm64 and linux/amd64; the other two targets are cross-built.
 
 ## Distribution and release checks

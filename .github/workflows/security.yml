@@ -17,7 +17,7 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: Report optional CodeQL availability
         if: github.event.repository.private && vars.RAYMOND_CODEQL_ENABLED != 'true'
         run: |

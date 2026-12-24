@@ -25,7 +25,7 @@ import (
 	"time"
 
 	"github.com/cbspire/raymond/internal/config"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 func command(name string, args ...string) ([]byte, error) {

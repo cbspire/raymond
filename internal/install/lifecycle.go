@@ -18,7 +18,7 @@ import (
 	"github.com/cbspire/raymond/internal/diagnostics"
 	darwin "github.com/cbspire/raymond/internal/platform/darwin"
 	linux "github.com/cbspire/raymond/internal/platform/linux"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 const ConfigPath = "/etc/raymond/config.yaml"
