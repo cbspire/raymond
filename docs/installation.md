@@ -4,9 +4,9 @@ For automatic setup, run `curl -fsSL https://raw.githubusercontent.com/cbspire/r
 
 Raymond has two installation steps: obtaining a binary as an ordinary user, then explicitly installing OS DNS/service integration as an administrator. Downloading the binary alone never changes DNS. Use the [released binary walkthrough](../README.md#install) for `0.1.1`, download candidate archives for testing, or follow the [source-build walkthrough](../README.md#build-from-source) for development.
 
-## 0.1.2 local management (feature branch)
+## 0.1.2 local management
 
-Run `raymond setup` as the intended ordinary owner. One administrator authorization installs the protected executable, independent proxy/manager services, root-only ownership metadata, and the owner's private `~/.raymond/control.json`. A 0.1.1 installation is migrated through the same enrollment flow. Native macOS/Ubuntu acceptance for this implementation is tracked separately from the historical 0.1.1 results; do not treat this branch as release-ready until those checks pass.
+Run `raymond setup` as the intended ordinary owner. One administrator authorization installs the protected executable, independent proxy/manager services, root-only ownership metadata, and the owner's private `~/.raymond/control.json`. A 0.1.1 installation is migrated through the same enrollment flow. Acceptance evidence is tracked in [validation](validation.md).
 
 After enrollment, config activation, service controls, diagnostics, log access and verified stable updates use the private broker without further sudo. Repeated `setup` with no arguments uses the enrolled config, including a custom path. Config, credential and CLI file access runs under the owner's UID; the broker never accepts commands, filesystem paths or download URLs from API callers. The CLI must remain at its recorded user-owned, owner-writable path. A different account or custom config path cannot silently take over an enrollment.
 
@@ -22,17 +22,30 @@ Explicit `raymond upgrade [--version 0.1.2]` resolves a stable immutable archive
 
 The following low-level installation guide also documents the published 0.1.1 workflow and compatibility commands.
 
+## Return to an earlier release
+
+A failed upgrade restores the previous service by itself. To go back to 0.1.1 deliberately, uninstall first: the manager only installs newer management-compatible releases, and 0.1.1 cannot remove 0.1.2's manager.
+
+```sh
+sudo raymond uninstall
+curl -fsSL https://raw.githubusercontent.com/cbspire/raymond/0.1.1/scripts/install.sh -o install-raymond.sh
+less install-raymond.sh
+RAYMOND_VERSION=0.1.1 bash install-raymond.sh
+```
+
+Your `~/.raymond/raymond.yaml` is kept. Remove `main_domain` from it first, and on macOS set `dns.listen` back to port 53: 0.1.1 rejects both.
+
 ## Install a candidate without Go
 
-1. Open PR #1 → Checks → **Privileged OS integration** → workflow run. Choose a run with passing macOS and Linux acceptance jobs.
+1. Open the candidate's pull request → Checks → **Privileged OS integration** → workflow run. Choose a run with passing macOS and Linux acceptance jobs.
 2. Download its `raymond-candidate-*` artifact and unzip it into a directory you control. Artifacts are retained for 14 days and private repositories require GitHub authentication to download them.
 3. The bundle contains `dist/` with four archives, `checksums.txt` and `metadata.json`, plus `scripts/install.sh`, this guide, README and an example YAML. Each native archive has one executable (`raymond`) plus README/LICENSE.
-4. Read `dist/metadata.json` to obtain the exact candidate version, such as `0.1.1-rc.gabcdef0`. Inspect the included installer before running it.
+4. Read `dist/metadata.json` to obtain the exact candidate version, such as `0.1.2-rc.gabcdef0`. Inspect the included installer before running it.
 5. From the unzipped bundle, install the matching native binary as your ordinary user:
 
 ```sh
 # Replace this value with the exact "version" from dist/metadata.json.
-RAYMOND_VERSION=0.1.1-rc.gabcdef0 \
+RAYMOND_VERSION=0.1.2-rc.gabcdef0 \
   RAYMOND_BINARY_ONLY=1 \
   RAYMOND_ARCHIVE_DIR="$PWD/dist" \
   bash scripts/install.sh

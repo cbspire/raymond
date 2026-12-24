@@ -42,9 +42,13 @@ The referenced run measured 50 native-OS-resolved concurrent requests at about 2
 - `govulncheck` passes using the patched Go 1.27.5 minimum. CodeQL is conditional on repository support: private repositories opt in using `RAYMOND_CODEQL_ENABLED=true` after enabling code scanning. Otherwise its job is explicitly skipped and the summary explains the missing coverage.
 - Pinned actionlint and shell syntax checks pass. Four GoReleaser archives and SHA-256 manifests are built for darwin/linux × amd64/arm64. Native acceptance covers darwin/arm64 and linux/amd64; the other two targets are cross-built.
 
+## Local Linux guests
+
+`test/container/run.sh` runs the Linux lifecycle, management, CoreDNS coexistence and privilege-drop suites in disposable Apple Container guests on Apple silicon. See [its guide](../test/container/README.md). Guests are Ubuntu 24.04/arm64 with a kernel rebuilt to add dummy interfaces; hosted Ubuntu amd64 and macOS arm64 jobs remain the release gate.
+
 ## Distribution and release checks
 
-The **Privileged OS integration** workflow uploads candidate archives, checksums, metadata, installer and configuration/docs. Its immutable artifact names include the tested Git SHA; evidence logs are uploaded per OS. Artifacts expire after 14 days. Candidate versions are `0.1.0-rc.g<commit>`, while final tagged releases use their actual version.
+The **Privileged OS integration** workflow uploads candidate archives, checksums, metadata, installer and configuration/docs. Its immutable artifact names include the tested Git SHA; evidence logs are uploaded per OS. Artifacts expire after 14 days. Candidate versions are `0.1.2-rc.g<commit>`, while final tagged releases use their actual version.
 
 Release tags use plain semantic versions, such as `0.1.0`, without a `v` prefix. Repository branch/tag protections, environment approval rules, dependency/secret scanning and optional artifact signing/attestation are settings or release-policy actions, not automatically enabled by source files. The release workflow requires CI, security and native OS acceptance before its publication job, followed by any approval rules configured on GitHub's `release` environment.
 
@@ -59,7 +63,7 @@ Local macOS 27/arm64 checks also verified the opt-in Docker wildcard coexistence
 
 ## 0.1.2 management acceptance
 
-This branch adds `internal/manager/native_test.go` to the disposable native smoke run. It is compiled here but must pass on actual macOS 15/arm64 and Ubuntu 24.04/amd64 runners before release. Compilation and browser fixtures are not evidence of native lifecycle success.
+`internal/manager/native_test.go` is part of the disposable native smoke run. It must pass on actual macOS 15/arm64 and Ubuntu 24.04/amd64 runners before release. Compilation and browser fixtures are not evidence of native lifecycle success.
 
 The new runner test downloads the immutable 0.1.1 baseline, installs/migrates it as one ordinary owner, then temporarily appends an owner-specific denial to the disposable runner's sudoers policy. The root test driver validates and restores the exact original policy. Subsequent owner setup/doctor/status/start/stop/restart/log commands must work with further elevation denied. It verifies credential delivery to the restricted proxy, browser session exchange, wildcard DNS/HTTP, config comment preservation, failed activation/pending/discard, native binary/CLI/manager replacement, rollback after owner publication, orphan-journal recovery, persistent browser sessions, hostile Origin/path/URL rejection and conservative cleanup. Updates use verified native fixture archives through a test-only transport for the fixed release URLs, without publishing a release or adding a configurable production URL.
 

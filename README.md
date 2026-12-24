@@ -31,7 +31,7 @@ raymond upgrade --version 0.1.1  # A specific release
 
 **One native executable, no application runtime dependencies.** Raymond includes its DNS server and HTTP proxy. It needs no Go installation, Docker, Python, Node, nginx or dnsmasq to run. Linux binaries are statically linked; macOS uses only system libraries. YAML is configuration data. Installed service/split-DNS integration uses the OS's native management tools and services, described below.
 
-**HTTP only.** HTTPS, certificates and trust-store changes are deferred to v0.2. There is no caching, compression or rewriting. This 0.1.2 feature branch adds an authenticated local dashboard and native management broker; its native acceptance checks must pass before release. `.local` is rejected because it conflicts with mDNS/Bonjour. Local processes can reach the proxy; loopback is not an authentication boundary.
+**HTTP only.** HTTPS, certificates and trust-store changes are deferred to v0.2. There is no caching, compression or rewriting. 0.1.2 adds an authenticated local dashboard and native management broker. `.local` is rejected because it conflicts with mDNS/Bonjour. Local processes can reach the proxy; loopback is not an authentication boundary.
 
 ## Build from source
 
@@ -99,7 +99,7 @@ Review the platform requirements before running administrator commands:
 
 | Platform | Requirements and privilege model |
 | --- | --- |
-| [macOS](docs/macos.md) | launchd, dedicated `lo0` aliases and owned `/etc/resolver/<zone>` files. The daemon runs as root in v0.1. |
+| [macOS](docs/macos.md) | launchd, dedicated `lo0` aliases and owned `/etc/resolver/<zone>` files. The daemon starts as root for its ports and aliases, then serves as `nobody`. |
 | [Linux](docs/linux.md) | Both systemd-resolved and systemd-networkd already active; `/etc/resolv.conf` resolves to `/run/systemd/resolve/stub-resolv.conf`. The service uses DynamicUser and CAP_NET_BIND_SERVICE. |
 
 NetworkManager-only, non-systemd and container setups are unsupported for automatic Linux integration. Raymond refuses conflicts and does not rewrite `resolv.conf` or overwrite unrelated resolver files. An existing `0.0.0.0:80` listener is refused by default; macOS users can explicitly enable the coexistence option below when their exact loopback bind is available. OS integration requires the dedicated addresses and HTTP port shown above. macOS setup can use a custom DNS port, such as `127.0.0.43:1053`, to coexist with another DNS server; Linux setup requires port 53.
@@ -159,7 +159,7 @@ Software updates use verified native archives from the fixed Raymond release sou
 sudo ./bin/raymond uninstall
 ```
 
-These are separate lifecycle examples. Uninstall also stops the service if needed. It removes only recorded owned resources and refuses operator-modified installed files. Your `~/.raymond/raymond.yaml`, downloaded binary remain; empty directories/logs may also remain.
+These are separate lifecycle examples. Uninstall also stops the service if needed. It removes only recorded owned resources and refuses operator-modified installed files. Your `~/.raymond/raymond.yaml` and downloaded binary remain; empty directories/logs may also remain.
 
 For config changes, use dashboard Save & Apply or edit your user YAML and run `raymond setup`. Stale revisions are rejected, failed activation keeps saved changes pending, and Retry/Discard resolve them. Use `raymond upgrade` for a newer management-compatible stable release (0.1.2 or later); downloaded shell installers are not executed by the manager. Manual lifecycle commands remain available; changing protected installed files directly prevents safe cleanup. No hot reload is provided.
 
@@ -181,10 +181,12 @@ Set `RAYMOND_BINARY_ONLY=1` to download only the executable, without configurati
 make check
 make integration
 bash scripts/test-installer.sh
-go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 ```
 
-`make check` runs formatting checks, vet, pinned static analysis, unit/race tests and a static build. First-time tooling/dependency installation needs Internet access. Normal serving contacts only configured local backends; explicit update checks/upgrades contact the fixed release source. `make snapshot` needs GoReleaser v2.16.0 and builds all four native archives without publishing.
+`make check` runs formatting checks, vet, pinned static analysis, unit/race tests and a static build. First-time tooling/dependency installation needs Internet access. Normal serving contacts only configured local backends; explicit update checks/upgrades contact the fixed release source. `make snapshot` needs GoReleaser v2.20.7 and builds all four native archives without publishing.
+
+On Apple silicon, `test/container/run.sh` runs the Linux acceptance suites in disposable Apple Container guests without touching the host; see [validation](docs/validation.md#local-linux-guests).
 
 Privileged acceptance tests run separately on disposable macOS/Linux PR runners. For a manual run, prepare GoReleaser snapshot archives in `dist/`, then run `RAYMOND_PRIVILEGED_SMOKE=1 scripts/smoke.sh` only on a reviewed disposable supported runner. The compiled test helpers are CI tools, not part of the distributed product. Release publication is gated on those tests, security checks and configured approval rules.
 

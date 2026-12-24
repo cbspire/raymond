@@ -10,4 +10,4 @@ The 0.1.2 management plane lives in `internal/control` and `internal/manager`. A
 
 Each serialized operation is durable before a separate worker inherits its flock. The worker survives manager restart, keeps the protected executable available during replacement, records before-images under a separate rollback directory, verifies health/version before commit, and preserves evidence across failure. Atomic journal snapshots remain readable while the worker holds its lock. Recovery never blindly replays running requests. Saved config and confirmed active config remain distinct until activation commits. Service/manager shutdown cancels active log readers while leaving durable workers independent.
 
-Native acceptance on disposable supported runners is required before merging/releasing this branch. See [the handoff](dashboard-0.1.2-handoff.md) and [validation](validation.md).
+Native acceptance on disposable supported runners is required before each release. See [the handoff](dashboard-0.1.2-handoff.md) and [validation](validation.md).

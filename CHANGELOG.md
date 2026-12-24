@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.1.2 — unreleased
+
+### Added
+
+- Authenticated local dashboard for routes, settings, services, diagnostics, request activity and updates, embedded in the executable.
+- Native management broker: after one administrator authorization, `setup`, `start`, `stop`, `restart`, `status`, `doctor`, `logs` and `upgrade` need no further sudo.
+- `main_domain` selects the dashboard hostname, for example `raymond.internal`. Omitting it keeps `raymond.test`.
+- macOS setup accepts a custom DNS port such as `127.0.0.43:1053`, to coexist with CoreDNS or another DNS server. Linux setup stays on port 53.
+- Sign out from the dashboard, and `raymond dashboard --revoke` to end every browser session.
+
+### Security
+
+- The root-started macOS service and foreground `sudo raymond serve` drop to `nobody` before serving.
+- Remove every client-supplied forwarding header, including `Forwarded`, `X-Real-IP`, other `X-Forwarded-*` names and underscore spellings.
+- Limit concurrent browser sessions, and restrict the macOS service log to root and administrators.
+- Build with Go 1.27.5, which fixes five reachable `net/http` vulnerabilities, and update vulnerable frontend build tools.
+
+### Changed
+
+- Preserve raw query strings byte for byte, including semicolons and invalid escapes.
+- DNS returns an empty NOERROR answer for zone names and empty non-terminals, and an SOA record at the zone apex. Unknown names still return NXDOMAIN.
+- Release archives are byte-identical when rebuilt from the same commit and toolchain.
+- Update Go modules, React, Vite, TypeScript, Tailwind and release tooling, and move to the maintained `go.yaml.in/yaml/v3` module.
+
+### Upgrade notes
+
+- From 0.1.1, run `raymond upgrade`. It asks for administrator access once to enroll management. Existing configuration needs no edits.
+- See [returning to an earlier release](docs/installation.md#return-to-an-earlier-release) for rollback.
+
+### Known limitations
+
+- HTTP only; HTTPS is planned for 0.2.
+- Linux setup needs active systemd-networkd and systemd-resolved.
+- Checksums come from the same release as the archives; there is no independent signature or attestation.
+- The macOS service log is not rotated automatically.
+- macOS amd64 and Linux arm64 archives are cross-built; hosted native acceptance covers macOS arm64 and Ubuntu amd64.
+
 ## 0.1.1 — 2026-10-30
 
 - Add one-command installation with verified downloads, automatic configuration, administrator-assisted service setup and shell PATH setup.

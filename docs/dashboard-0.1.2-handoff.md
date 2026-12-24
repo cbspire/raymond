@@ -1,5 +1,7 @@
 # 0.1.2 dashboard implementation handoff
 
+> Historical implementation record. The work below is complete; see [validation](validation.md) for current evidence and the [changelog](../CHANGELOG.md) for what 0.1.2 contains.
+
 ## Status
 
 Work in progress on `feat/dashboard-0.1.2`, based on published 0.1.1 (`38f1b9b`). This branch is NOT ready to merge or release. The user requested pushing this checkpoint and continuing in Codex Cloud because the local Mac must shut down. The saved cloud environment is named `raymond`; the desktop tool reported `status: ready` but `runnable: false`, preventing automatic launch.
