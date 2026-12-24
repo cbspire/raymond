@@ -30,7 +30,12 @@ func waitOperation(ctx context.Context, client *control.Client, request control.
 	if e := client.Call(ctx, http.MethodPost, control.Prefix+"operations", request, &op); e != nil {
 		return e
 	}
+	phase := ""
 	for op.Status == "queued" || op.Status == "running" {
+		if op.Phase != "" && op.Phase != phase {
+			phase = op.Phase
+			fmt.Fprintf(os.Stderr, "%s…\n", phase)
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -271,7 +276,15 @@ func setupManaged(client *control.Client, path string) error {
 	if release.Newer(version, state.Version) {
 		action = control.Request{Action: "update", Version: version}
 	}
-	return waitOperation(ctx, client, action)
+	if e = waitOperation(ctx, client, action); e != nil {
+		return e
+	}
+	if action.Action == "retry" && version != state.Version {
+		fmt.Printf("The service still runs %s; this command is %s. Setup installs only newer published releases.\nTo run this build as the service, use raymond uninstall and then raymond setup.\n", state.Version, version)
+		return nil
+	}
+	fmt.Println("Raymond is up to date and running.")
+	return nil
 }
 func managedLogs(ctx context.Context, client *control.Client, options install.LogOptions) error {
 	defer client.HTTP.CloseIdleConnections()
@@ -377,9 +390,36 @@ func enrollNative(ctx context.Context, m control.Metadata, stage, revision strin
 	return install.ClearTransaction()
 }
 
+// uninstallAsOwner requests administrator access for the system resources, then
+// removes the private copy that setup made for a Homebrew installation.
+func uninstallAsOwner() error {
+	executable, e := currentExecutable()
+	if e != nil {
+		return e
+	}
+	administrative, e := ownerAdministrativeCLI()
+	if e != nil {
+		return e
+	}
+	fmt.Println("Raymond needs administrator access to remove its service and DNS configuration.")
+	if e = elevate(administrative, "uninstall"); e != nil {
+		return fmt.Errorf("uninstall did not complete: %w", e)
+	}
+	if administrative != executable {
+		if e = os.Remove(administrative); e != nil && !os.IsNotExist(e) {
+			return e
+		}
+		_ = os.Remove(filepath.Dir(administrative))
+		fmt.Println("Raymond service removed; your configuration is preserved. Remove the command with: brew uninstall raymond")
+		return nil
+	}
+	fmt.Printf("Raymond service removed; your configuration is preserved. Remove the command with: rm %q\n", executable)
+	return nil
+}
+
 func uninstallCommand() error {
 	if os.Geteuid() != 0 {
-		return fmt.Errorf("uninstall removes OS resources; explicitly run with sudo")
+		return uninstallAsOwner()
 	}
 	metadata, err := install.ManagementMetadata()
 	if err != nil && !os.IsNotExist(err) {

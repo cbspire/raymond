@@ -17,6 +17,12 @@ func upgradeVersion(args []string) (string, error) {
 	}
 	return "", fmt.Errorf("usage: raymond upgrade [--version 0.1.2]")
 }
+func upgradeAllowed(executable string) error {
+	if homebrewManaged(executable) {
+		return fmt.Errorf("this raymond is managed by Homebrew; run brew upgrade raymond, then raymond setup")
+	}
+	return nil
+}
 func upgradeCommand(args []string) error {
 	target, e := upgradeVersion(args)
 	if e != nil {
@@ -24,6 +30,13 @@ func upgradeCommand(args []string) error {
 	}
 	if os.Geteuid() == 0 {
 		return fmt.Errorf("run raymond upgrade as the enrolled owner, without sudo")
+	}
+	executable, e := currentExecutable()
+	if e != nil {
+		return e
+	}
+	if e = upgradeAllowed(executable); e != nil {
+		return e
 	}
 	client, e := control.OwnerClient()
 	if e != nil {

@@ -576,6 +576,21 @@ func TestNativeManagedLifecycle(t *testing.T) {
 	if !strings.Contains(string(output), `"host":"studio.test"`) || strings.Contains(string(output), "native-private") {
 		t.Fatal("native log projection failed")
 	}
+	// An owner who deleted the enrolled CLI, for example after moving to Homebrew,
+	// can still update the service. The missing file is neither required nor created.
+	if e = os.Rename(cli, cli+".moved"); e != nil {
+		t.Fatal(e)
+	}
+	runUpdate("0.1.3", os.Getenv("RAYMOND_NEXT_BINARY"), false)
+	if state().Version != "0.1.3" {
+		t.Fatal("service was not updated without its enrolled CLI")
+	}
+	if _, e = os.Lstat(cli); !os.IsNotExist(e) {
+		t.Fatal("update recreated a CLI its owner deleted")
+	}
+	if e = os.Rename(cli+".moved", cli); e != nil {
+		t.Fatal(e)
+	}
 	nativeCommand(t, cli, "uninstall")
 	if _, e = os.Stat(filepath.Join(credentialDir, "control.json")); !os.IsNotExist(e) {
 		t.Fatal("owner credential was not cleaned")

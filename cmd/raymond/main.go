@@ -9,6 +9,7 @@ import (
 	"github.com/cbspire/raymond/internal/install"
 	"github.com/cbspire/raymond/internal/manager"
 	"github.com/cbspire/raymond/internal/privilege"
+	"github.com/cbspire/raymond/internal/release"
 	"github.com/cbspire/raymond/internal/server"
 	"os"
 	"os/signal"
@@ -232,6 +233,9 @@ func run(args []string) error {
 						return e
 					}
 					fmt.Printf("Raymond %s: running=%t pending=%t\n", state.Version, state.Running, state.Pending)
+					if release.Newer(version, state.Version) {
+						fmt.Printf("This command is %s; run raymond setup to update the service.\n", version)
+					}
 					return nil
 				}
 				return managedCommand(client, control.Request{Action: args[0]})

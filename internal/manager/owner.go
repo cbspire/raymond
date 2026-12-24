@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -73,6 +74,11 @@ func OwnerHelper(input io.Reader, output io.Writer) error {
 		result.Revision = rev
 	case "cli-read":
 		b, e := ownedBytes(r.Path, 256<<20, false)
+		// The owner may have deleted the enrolled CLI, for example after moving to
+		// Homebrew. An empty result tells an update that there is nothing to replace.
+		if errors.Is(e, os.ErrNotExist) {
+			break
+		}
 		if e != nil {
 			return e
 		}

@@ -88,6 +88,18 @@ func TestOwnerCLIReplacementCAS(t *testing.T) {
 	if e := os.WriteFile(path, []byte("old executable"), 0755); e != nil {
 		t.Fatal(e)
 	}
+	// A deleted CLI must not block service updates; an unsafe one still must.
+	missing, e := helperTest(t, OwnerRequest{Action: "cli-read", Path: path + "-deleted"})
+	if e != nil || len(missing.Data) != 0 || missing.Revision != "" {
+		t.Fatal("missing CLI", missing, e)
+	}
+	link := path + "-link"
+	if e = os.Symlink(path, link); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = helperTest(t, OwnerRequest{Action: "cli-read", Path: link}); e == nil {
+		t.Fatal("followed a linked CLI")
+	}
 	before, e := helperTest(t, OwnerRequest{Action: "cli-read", Path: path})
 	if e != nil {
 		t.Fatal(e)

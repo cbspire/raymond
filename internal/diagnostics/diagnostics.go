@@ -2,10 +2,14 @@
 package diagnostics
 
 import (
+	"errors"
 	"fmt"
 	"github.com/cbspire/raymond/internal/config"
 	"net"
 )
+
+// ErrWildcardConflict reports another process listening on every address.
+var ErrWildcardConflict = errors.New("wildcard TCP listener conflicts")
 
 // CheckWildcardListeners retains the conservative default wildcard policy.
 // An explicit HTTP opt-in permits Darwin's separate-address socket coexistence;

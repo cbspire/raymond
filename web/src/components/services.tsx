@@ -212,6 +212,8 @@ function ServiceEditor({
   const [ip, setIP] = useState(current?.target.split(":")[0] ?? "127.0.0.1");
   const [port, setPort] = useState(current?.target.split(":")[1] ?? "3000");
   const [error, setError] = useState("");
+  // Examples use a configured zone, so that copying one always works.
+  const example = "app." + (config.dns.zones[0] ?? "raymond.test");
   function submit(event: React.FormEvent) {
     event.preventDefault();
     const name = domain.trim().toLowerCase().replace(/\.$/, "");
@@ -220,13 +222,15 @@ function ServiceEditor({
       name.length > 253 ||
       labels.some((s) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))
     )
-      return setError("Use a valid ASCII domain, such as studio.test.");
+      return setError(`Use a valid ASCII domain, such as ${example}.`);
     if (
       !config.dns.zones.some(
         (zone) => name === zone || name.endsWith("." + zone),
       )
     )
-      return setError("The domain must belong to one of your DNS zones.");
+      return setError(
+        `The domain must belong to one of your DNS zones: ${config.dns.zones.join(", ")}.`,
+      );
     if (config.routes.some((r, i) => i !== index && r.domain === name))
       return setError("This domain is already registered.");
     if (
@@ -258,11 +262,11 @@ function ServiceEditor({
             required
             value={domain}
             onChange={(e) => setDomain(e.target.value)}
-            placeholder="studio.test or *.studio.test"
+            placeholder={`${example} or *.${example}`}
           />
           <p className="field-hint">
-            Use *.studio.test for all subdomains, including nested ones. The
-            apex studio.test is separate.
+            Use *.{example} for all subdomains, including nested ones. The apex{" "}
+            {example} is separate.
           </p>
           <label htmlFor="backend-ip">Backend IPv4 address</label>
           <Input

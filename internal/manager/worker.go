@@ -151,12 +151,15 @@ func restoreTransaction(ctx context.Context, b *Backend, t *install.Transaction)
 				return e
 			}
 		}
-		if e = install.StartManagement(true); e != nil {
-			return e
-		}
 	}
 	if t.NewInstall {
 		return nil
+	}
+	// An update may already have started the new manager, with or without a CLI.
+	if !t.Enrollment && t.BinaryHash != t.NewBinaryHash {
+		if e := install.StartManagement(true); e != nil {
+			return e
+		}
 	}
 	return writeActive(t.Revision)
 }
@@ -291,8 +294,10 @@ func replace(ctx context.Context, b *Backend, j *control.Operations, op control.
 		if e != nil {
 			return nil, e
 		}
-		if _, e = b.Owner(ctx, OwnerRequest{Action: "cli-save", Path: b.Metadata.CLIPath, Revision: t.CLIHash, Data: next}); e != nil {
-			return nil, e
+		if t.CLIHash != "" {
+			if _, e = b.Owner(ctx, OwnerRequest{Action: "cli-save", Path: b.Metadata.CLIPath, Revision: t.CLIHash, Data: next}); e != nil {
+				return nil, e
+			}
 		}
 		if e = install.StartManagement(true); e != nil {
 			return nil, e
