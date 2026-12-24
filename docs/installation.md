@@ -1,8 +1,8 @@
 # Installation and removal
 
-For automatic setup, run `curl -fsSL https://raw.githubusercontent.com/cbspire/raymond/main/install.sh | bash` as your normal user. The installer verifies the binary, creates user config, requests administrator access, configures DNS, starts the service and updates your shell profile. Use `raymond upgrade` later. The manual steps below remain available.
+For automatic setup, run `curl -fsSL https://raw.githubusercontent.com/cbspire/raymond/main/install.sh | bash` as your normal user. The installer verifies the binary, creates user config, requests administrator access, configures DNS, starts the service and updates your shell profile. Use `raymond upgrade` later. If you prefer Homebrew, see [Homebrew](homebrew.md). The manual steps below remain available.
 
-Raymond has two installation steps: obtaining a binary as an ordinary user, then explicitly installing OS DNS/service integration as an administrator. Downloading the binary alone never changes DNS. Use the [released binary walkthrough](../README.md#install) for `0.1.1`, download candidate archives for testing, or follow the [source-build walkthrough](../README.md#build-from-source) for development.
+Raymond has two installation steps: obtaining a binary as an ordinary user, then explicitly installing OS DNS/service integration as an administrator. Downloading the binary alone never changes DNS. Use the [released binary walkthrough](../README.md#quick-start) for `0.1.1`, download candidate archives for testing, or follow the [source-build walkthrough](../README.md#build-from-source) for development.
 
 ## 0.1.2 local management
 
@@ -10,7 +10,7 @@ Run `raymond setup` as the intended ordinary owner. One administrator authorizat
 
 After enrollment, config activation, service controls, diagnostics, log access and verified stable updates use the private broker without further sudo. Repeated `setup` with no arguments uses the enrolled config, including a custom path. Config, credential and CLI file access runs under the owner's UID; the broker never accepts commands, filesystem paths or download URLs from API callers. The CLI must remain at its recorded user-owned, owner-writable path. A different account or custom config path cannot silently take over an enrollment.
 
-Setup and a successful `raymond upgrade` automatically open an authorized dashboard without accounts/password setup. `raymond dashboard` remains an optional shortcut for reopening it later. The single-use launch token is kept in a private local redirect file, not a command-line argument or HTTP query. Browser sessions persist through reloads and service/manager updates in the authorized tab. Upgrades refresh browser authorization automatically; use the optional `raymond dashboard` shortcut for another tab. Authentication uses an explicit session header, not cookies. Stopping the proxy closes the dashboard; `raymond start` uses the surviving Unix-socket manager. An app route shadowing `raymond.test` is diagnosed by the CLI and retains precedence.
+Setup and a successful `raymond upgrade` automatically open an authorized dashboard without accounts/password setup. `raymond dashboard` remains an optional shortcut for reopening it later. The single-use launch token is kept in a private local redirect file, not a command-line argument or HTTP query. Browser sessions persist through reloads and service/manager updates in the authorized tab. Upgrades refresh browser authorization automatically; use the optional `raymond dashboard` shortcut for another tab. Authentication uses an explicit session header, not cookies. Stopping the proxy ends every browser session; `raymond start` uses the surviving Unix-socket manager. An app route shadowing `raymond.test` is diagnosed by the CLI and retains precedence.
 
 Management state, sessions, serialized operations and rollback snapshots live under `/var/lib/raymond/management` (root-only). The socket is `/run/raymond-control/control.sock` on Linux and `/Library/PrivilegedHelperTools/raymond-control/control.sock` on macOS. Unix owner requests additionally verify the peer UID; Linux delivers the distinct browser-proxy credential through systemd `LoadCredential` to the restricted proxy. There is no public administration port.
 
@@ -18,7 +18,7 @@ Workers retain their operation lock across manager replacement, keep a protected
 
 Explicit `raymond upgrade [--version 0.1.2]` resolves a stable immutable archive/checksum at the fixed repository, verifies/extracts it natively, checks the executable version, replaces protected and owner binaries, restarts management and confirms health/version, then opens a newly authorized dashboard in a desktop session. Browser-launch failures produce a warning without failing or retrying the completed upgrade. Headless upgrades still complete normally. Serving otherwise remains offline. CLI updates never download or execute a shell installer. An uncompleted first enrollment may need `setup` again; an already completed enrollment does not request recurring passwords.
 
-`sudo raymond uninstall` remains an explicit administrator removal action. It stops both native services and removes only proven owned resources, plus the owner's matching private management credential through a dropped-UID helper. The user's config and CLI are preserved. Root-only legacy install/start remains available without enrolling an ordinary owner.
+`raymond uninstall` asks for administrator access and removes the service; `sudo raymond uninstall` also works. It stops both native services and removes only proven owned resources, plus the owner's matching private management credential through a dropped-UID helper. The user's config and CLI are preserved. Root-only legacy install/start remains available without enrolling an ordinary owner.
 
 The following low-level installation guide also documents the published 0.1.1 workflow and compatibility commands.
 
@@ -38,7 +38,7 @@ The installer and `raymond upgrade` do not run this check, so Raymond keeps no G
 A failed upgrade restores the previous service by itself. To go back to 0.1.1 deliberately, uninstall first: the manager only installs newer management-compatible releases, and 0.1.1 cannot remove 0.1.2's manager.
 
 ```sh
-sudo raymond uninstall
+raymond uninstall
 curl -fsSL https://raw.githubusercontent.com/cbspire/raymond/0.1.1/scripts/install.sh -o install-raymond.sh
 less install-raymond.sh
 RAYMOND_VERSION=0.1.1 bash install-raymond.sh
@@ -152,14 +152,14 @@ On macOS high ports still require the dedicated loopback aliases. Do not assume 
 
 ## Upgrades and config changes
 
-For enrolled 0.1.2 management, use `raymond upgrade` (or `raymond update`) for the latest newer compatible stable release, or `raymond upgrade --version 0.1.2` to select one. Existing user configuration is preserved. The installer restores the previous user binary if setup fails. Native setup verifies owned resources before stopping the service, saves its protected binary/config and restores them if replacement fails. Recovery failures retain the backup directory named in the error for explicit repair.
+For enrolled 0.1.2 management, use `raymond upgrade` (or `raymond update`) for the latest newer compatible stable release, or `raymond upgrade --version 0.1.2` to select one. Existing user configuration is preserved. The installer restores the previous user binary if setup fails. Listener and resolver conflicts are reported before the service is touched. Native setup verifies owned resources before stopping the service, saves its protected binary/config and restores them if replacement fails. Recovery failures retain the backup directory named in the error for explicit repair.
 
 After editing your YAML or rebuilding locally, run `raymond setup` to apply it. An enrolled setup briefly restarts the service without administrator prompts; initial enrollment requests authorization once. There is no hot reload. Modified protected files still cause a refusal; resolve the ownership diagnostic before retrying. Manual uninstall/install/start remains supported.
 
 ## Uninstall and interrupted setup
 
 ```sh
-sudo ./bin/raymond uninstall
+raymond uninstall
 ```
 
 Only resources that match the recorded ownership hashes are removed. Preexisting resolver files and unrelated systemd drop-ins are preserved. Only recorded Raymond-created macOS aliases are removed. Your `~/.raymond/raymond.yaml` (or explicit source config), user-downloaded binary remain, as can empty directories, a lock file and logs. Remove those user-created copies separately if no longer needed; they are not service resources.
@@ -176,7 +176,7 @@ After a release exists, `scripts/install.sh` supports:
 | `RAYMOND_ARCHIVE_DIR=/absolute/path/to/dist` | Install already-downloaded archives and checksums without network access; requires a pinned version. |
 | `RAYMOND_INSTALL_DIR=/absolute/path` | Override `~/.local/bin`; only the binary is installed there. |
 
-The script requires Bash (including macOS Bash 3.2), tar, gzip, awk and standard file tools, plus `shasum` on macOS or `sha256sum` on Linux. Online downloads additionally require curl. It accepts no positional arguments. Downloads and redirects use HTTPS. Checksums, exact archive names and regular-file entries are checked before executing the staged binary's `version` command. Failed downloads/checksums/validation leave an existing binary unchanged. A directory or symlink at the destination is refused. Staging files are removed on failure and handled signals.
+The script requires Bash (including macOS Bash 3.2), tar, gzip, awk and standard file tools, plus `shasum` on macOS or `sha256sum` on Linux. Online downloads additionally require curl. It accepts no positional arguments. Downloads and redirects use HTTPS. Checksums, exact archive names and regular-file entries are checked before executing the staged binary's `version` command. It retries failed downloads, and stops if Homebrew already manages `raymond`. Failed downloads/checksums/validation leave an existing binary unchanged. A directory or symlink at the destination is refused. Staging files are removed on failure and handled signals.
 
 The SHA-256 manifest comes from the same GitHub release as the archive; this provides integrity but not independent provenance; see [build provenance](#verify-build-provenance). Default setup requests administrator access for service/DNS changes. Set `RAYMOND_BINARY_ONLY=1` to skip those steps and shell-profile edits.
 
