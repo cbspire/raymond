@@ -24,6 +24,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,3 +50,7 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Signed build provenance for every archive listed in the checksum manifest.
+      - uses: actions/attest@v4
+        with:
+          subject-checksums: dist/checksums.txt

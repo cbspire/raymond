@@ -12,11 +12,14 @@ const account = "nobody"
 
 func identity(s string) (uint32, error) {
 	// Darwin's nobody is -2, which may be rendered signed or unsigned.
-	n, e := strconv.ParseInt(s, 10, 64)
-	if e != nil || int64(int32(n)) != n && int64(uint32(n)) != n {
+	var id uint32
+	if n, e := strconv.ParseUint(s, 10, 32); e == nil {
+		id = uint32(n)
+	} else if n, e := strconv.ParseInt(s, 10, 32); e == nil {
+		id = uint32(int32(n))
+	} else {
 		return 0, fmt.Errorf("invalid %s identity %q", account, s)
 	}
-	id := uint32(n)
 	// Zero is root; all ones means "leave unchanged" to the native calls.
 	if id == 0 || id == ^uint32(0) {
 		return 0, fmt.Errorf("unsafe %s identity %q", account, s)

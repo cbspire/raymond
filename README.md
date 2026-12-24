@@ -173,7 +173,7 @@ less install-raymond.sh
 RAYMOND_VERSION=0.1.1 bash install-raymond.sh
 ```
 
-Set `RAYMOND_BINARY_ONLY=1` to download only the executable, without configuration, administrator access or shell-profile edits. For offline archives, also set `RAYMOND_ARCHIVE_DIR=/absolute/path/to/dist` and pin `RAYMOND_VERSION`. `RAYMOND_INSTALL_DIR` overrides the default `~/.local/bin`. Checksums provide integrity from the release source; they are not independent signing/provenance.
+Set `RAYMOND_BINARY_ONLY=1` to download only the executable, without configuration, administrator access or shell-profile edits. For offline archives, also set `RAYMOND_ARCHIVE_DIR=/absolute/path/to/dist` and pin `RAYMOND_VERSION`. `RAYMOND_INSTALL_DIR` overrides the default `~/.local/bin`. Checksums provide integrity from the release source. From 0.1.2, archives also carry signed [build provenance](docs/installation.md#verify-build-provenance).
 
 ## Develop and validate
 

@@ -22,6 +22,17 @@ Explicit `raymond upgrade [--version 0.1.2]` resolves a stable immutable archive
 
 The following low-level installation guide also documents the published 0.1.1 workflow and compatibility commands.
 
+## Verify build provenance
+
+Archives from 0.1.2 onward have a signed attestation tying them to this repository's release workflow and commit. With the [GitHub CLI](https://cli.github.com) and a downloaded archive:
+
+```sh
+gh attestation verify raymond_0.1.2_darwin_arm64.tar.gz --repo cbspire/raymond \
+  --signer-workflow cbspire/raymond/.github/workflows/release.yml
+```
+
+The installer and `raymond upgrade` do not run this check, so Raymond keeps no GitHub CLI dependency.
+
 ## Return to an earlier release
 
 A failed upgrade restores the previous service by itself. To go back to 0.1.1 deliberately, uninstall first: the manager only installs newer management-compatible releases, and 0.1.1 cannot remove 0.1.2's manager.
@@ -167,7 +178,7 @@ After a release exists, `scripts/install.sh` supports:
 
 The script requires Bash (including macOS Bash 3.2), tar, gzip, awk and standard file tools, plus `shasum` on macOS or `sha256sum` on Linux. Online downloads additionally require curl. It accepts no positional arguments. Downloads and redirects use HTTPS. Checksums, exact archive names and regular-file entries are checked before executing the staged binary's `version` command. Failed downloads/checksums/validation leave an existing binary unchanged. A directory or symlink at the destination is refused. Staging files are removed on failure and handled signals.
 
-The SHA-256 manifest comes from the same GitHub release as the archive; this provides integrity but not independent provenance. Review signing/attestation before broader distribution. Default setup requests administrator access for service/DNS changes. Set `RAYMOND_BINARY_ONLY=1` to skip those steps and shell-profile edits.
+The SHA-256 manifest comes from the same GitHub release as the archive; this provides integrity but not independent provenance; see [build provenance](#verify-build-provenance). Default setup requests administrator access for service/DNS changes. Set `RAYMOND_BINARY_ONLY=1` to skip those steps and shell-profile edits.
 
 ## macOS CoreDNS coexistence
 
