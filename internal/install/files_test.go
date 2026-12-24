@@ -3,6 +3,7 @@ package install
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -16,7 +17,7 @@ func TestOwnership(t *testing.T) {
 		t.Fatal(e)
 	}
 	r := Record{p, digest(b)}
-	if e := verify(r); e != nil && e.Error() != "unsafe symlink or writable path /tmp" {
+	if e := verify(r); e != nil && !strings.HasPrefix(e.Error(), "unsafe path /tmp:") {
 		t.Fatal(e)
 	}
 	os.WriteFile(p, []byte("changed"), 0600)

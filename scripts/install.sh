@@ -26,7 +26,8 @@ case "$dir" in /*) ;; *) fail 'Install directory must be absolute.';; esac
 case "$dir" in /|*$'\n'*) fail 'Unsafe install directory.';; esac
 # Canonicalize the directory, then refuse directory/symlink destinations instead
 # of letting mv put a downloaded executable inside an unrelated directory.
-mkdir -p "$dir"
+# Setup refuses group-writable directories, which a 0002 umask would create.
+(umask 022 && mkdir -p "$dir")
 dir=$(cd "$dir" && pwd -P)
 [ "$dir" != / ] || fail 'Refusing to install into the filesystem root.'
 [ ! -d "$dir/raymond" ] && [ ! -L "$dir/raymond" ] || fail 'Destination raymond is a directory or symbolic link; resolve it explicitly first.'

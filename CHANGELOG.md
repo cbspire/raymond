@@ -22,6 +22,7 @@
 - Preserve raw query strings byte for byte, including semicolons and invalid escapes.
 - DNS returns an empty NOERROR answer for zone names and empty non-terminals, and an SOA record at the zone apex. Unknown names still return NXDOMAIN.
 - Release archives are byte-identical when rebuilt from the same commit and toolchain.
+- The installer works with Ubuntu's default umask, which previously made setup refuse `~/.local/bin`.
 - Update Go modules, React, Vite, TypeScript, Tailwind and release tooling, and move to the maintained `go.yaml.in/yaml/v3` module.
 
 ### Upgrade notes

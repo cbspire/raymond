@@ -22,7 +22,7 @@ case "$1" in
   unit)
     for test in /stage/unit/*.test; do echo "== $test"; "$test" -test.timeout=2m; done
     # Root skips some ownership checks; the ordinary account runs them.
-    for test in /stage/unit/*.test; do echo "== tester $test"; sudo -H -u tester "$test" -test.timeout=2m; done
+    for test in /stage/unit/*.test; do echo "== tester $test"; sudo -H -u tester sh -c 'umask 022; exec "$0" -test.timeout=2m' "$test"; done
     /stage/unit/privilege.test -test.v -test.run '^TestDrop$' | tee /tmp/drop
     grep -q -- '--- PASS: TestDrop' /tmp/drop;;
   *) echo 'unknown suite' >&2; exit 1;;

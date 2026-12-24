@@ -159,7 +159,9 @@ SH
   chmod +x "$tmp/files/raymond"
   package_fixture
   export RAYMOND_BINARY_ONLY=0
-  bash "$root/scripts/install.sh" > /dev/null
+  # Ubuntu accounts default to umask 0002; setup refuses group-writable paths.
+  (umask 0002 && bash "$root/scripts/install.sh" > /dev/null)
+  [ -z "$(find "$HOME/.local" -type d -perm -0020)" ]
   bash "$root/scripts/install.sh" > /dev/null
   [ "$(wc -l < "$SETUP_LOG" | tr -d ' ')" = 2 ]
   [ "$(grep -c '# Raymond' "$HOME/.zshrc")" = 1 ]

@@ -37,3 +37,11 @@ A missing-service check before the first launchd bootstrap is expected; it is no
 Use `raymond logs` for the last 50 service log lines followed by new requests. Use `raymond logs --lines 100` for more history or `raymond logs --no-follow` to return immediately. Ctrl+C stops log following. macOS follows the fixed service log file across rotation, and Linux uses a journal filter for Raymond's unit. Foreground `serve` writes the same access records directly to stderr.
 
 An empty file with the older installed daemon does not mean requests are failing: the old implementation emitted no access events. After rebuilding, uninstall/install/start to deploy the new daemon; a restart alone does not replace the protected executable. HTTP request records contain method, host, escaped path, final status, bytes and duration. Query strings, authentication headers, cookies and payloads are excluded. Long-lived streams and WebSocket requests appear when they complete.
+
+## Setup refuses a group-writable path
+
+Setup rejects an executable or configuration whose parent directories can be changed by other accounts. Ubuntu's default umask creates such directories. If the path is yours, for example `~/.local/bin`, remove the group write permission and run `raymond setup` again:
+
+```sh
+chmod g-w ~/.local ~/.local/bin
+```
