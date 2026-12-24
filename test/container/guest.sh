@@ -15,6 +15,8 @@ cd /tmp
 case "$1" in
   lifecycle)
     /stage/acceptance.test -test.v -test.timeout=6m -test.run '^(TestInstalledLifecycle|TestOfflineRuntime)$';;
+  experience)
+    /stage/acceptance.test -test.v -test.timeout=6m -test.run '^TestInstallExperience$';;
   manager)
     RAYMOND_BASELINE_DIR=/stage/baseline RAYMOND_MANAGER_BINARY=/stage/candidate RAYMOND_UPDATE_BINARY=/stage/update RAYMOND_NEXT_BINARY=/stage/next \
       /stage/manager.test -test.v -test.timeout=6m -test.run '^TestNativeManagedLifecycle$';;

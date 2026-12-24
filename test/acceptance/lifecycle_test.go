@@ -619,8 +619,8 @@ func TestInstalledLifecycle(t *testing.T) {
 		}
 	}()
 
-	// Reconfigure a running service, then force a valid-but-unsupported listener
-	// configuration through setup and verify restoration of the previous service.
+	// Reconfigure a running service, then prove that an unsupported listener
+	// configuration is refused without interrupting it.
 	must(t, binary, "setup", "--config", configPath)
 	eventually(t, "setup update", func() error { return fetch(httpClient, "setup.install0.web.test", 0) })
 	changed := c
@@ -631,10 +631,40 @@ func TestInstalledLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, invalidSetup, encoded, 0644)
-	if out, err := command(binary, "setup", "--config", invalidSetup); err == nil || !strings.Contains(string(out), "previous service restored") {
-		t.Fatalf("setup rollback: %v %s", err, out)
+	beforeRefusal, e := pid()
+	if e != nil {
+		t.Fatal(e)
 	}
-	eventually(t, "setup rollback", func() error { return fetch(httpClient, "rollback.install0.web.test", 0) })
+	if out, err := command(binary, "setup", "--config", invalidSetup); err == nil || strings.Contains(string(out), "previous service restored") {
+		t.Fatalf("setup refusal: %v %s", err, out)
+	}
+	if n, e := pid(); e != nil || n != beforeRefusal {
+		t.Fatalf("refused setup interrupted the service: %d to %d %v", beforeRefusal, n, e)
+	}
+	// An unowned resolver file is found only while applying, after the old service
+	// is gone, so this exercises the complete rollback.
+	if runtime.GOOS == "darwin" {
+		const foreign = "/etc/resolver/raymond-rollback.test"
+		if _, e = os.Lstat(foreign); !os.IsNotExist(e) {
+			t.Fatal("refusing existing", foreign)
+		}
+		write(t, foreign, []byte("# unrelated\n"), 0644)
+		conflicting := c
+		conflicting.DNS.Zones = append(append([]string(nil), c.DNS.Zones...), "raymond-rollback.test")
+		if encoded, err = yaml.Marshal(conflicting); err != nil {
+			t.Fatal(err)
+		}
+		write(t, invalidSetup, encoded, 0644)
+		out, err := command(binary, "setup", "--config", invalidSetup)
+		kept, readError := os.ReadFile(foreign)
+		if e = os.Remove(foreign); e != nil {
+			t.Fatal(e)
+		}
+		if err == nil || !strings.Contains(string(out), "previous service restored") || readError != nil || string(kept) != "# unrelated\n" {
+			t.Fatalf("setup rollback: %v %s %q %v", err, out, kept, readError)
+		}
+		eventually(t, "setup rollback", func() error { return fetch(httpClient, "rollback.install0.web.test", 0) })
+	}
 	must(t, binary, "stop")
 	if runtime.GOOS == "darwin" {
 		for _, ip := range []string{"127.0.0.42", "127.0.0.43"} {

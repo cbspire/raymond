@@ -11,7 +11,7 @@ cache=${RAYMOND_GUEST_CACHE:-$root/bin/guest}
 image=raymond-systemd-test:local
 kernel_version=6.18.56
 kernel_sha256=4633bbda2ab95eaf2a7af4041236451d6759c72e6946265531af4b3aacefbf89
-suites=(lifecycle manager coredns unit)
+suites=(lifecycle experience manager coredns unit)
 fail() { printf 'container tests: %s\n' "$*" >&2; exit 1; }
 command -v container >/dev/null || fail 'Apple Container is required'
 [ "$(uname -m)" = arm64 ] || fail 'Apple Container guests require Apple silicon'
@@ -77,6 +77,7 @@ for i in "${!suites[@]}"; do
   if wait "${pids[$i]}"; then result=PASS; else result=FAIL; status=1; fi
   printf '%s %s\n' "$result" "${suites[$i]}"
   [ "$result" = PASS ] || tail -n 80 "$stage/${suites[$i]}.log"
+  grep -h "TIMING" "$stage/${suites[$i]}.log" || true
 done
 mkdir -p "$cache/logs"
 for suite in "${suites[@]}"; do cp "$stage/$suite.log" "$cache/logs/"; done

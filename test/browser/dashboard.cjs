@@ -132,7 +132,7 @@ const server = http.createServer((req,res) => {
  await page.getByText('Operation completed.',{exact:true}).waitFor();
  await page.screenshot({path:path.join(output,'dashboard-system.png'),fullPage:true});
  await page.getByRole('button',{name:'Stop Raymond',exact:true}).click();
- await page.getByText(/Run raymond start in your terminal/).waitFor();
+ await page.getByText(/Run raymond start and then raymond dashboard/).waitFor();
  await page.getByRole('button',{name:'Cancel',exact:true}).click();
  assert.ok(!operations.some(o => o.action === 'stop'),'cancel must not stop service');
  await page.getByRole('button',{name:/Services/,exact:false}).first().click();

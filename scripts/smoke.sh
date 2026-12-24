@@ -19,7 +19,7 @@ CGO_ENABLED=1 go test -c -tags osintegration -o "$root/bin/raymond-install-accep
 # native installer tools, proving that the product never invokes a Go runtime.
 native_bin=$(mktemp -d)
 trap 'rm -rf "$native_bin"' EXIT
-for tool in bash sh uname tar gzip awk mktemp mkdir chmod mv rm cp shasum sha256sum perl; do
+for tool in bash sh id uname tar gzip awk mktemp mkdir chmod mv rm cp shasum sha256sum perl; do
   if tool_path=$(command -v "$tool"); then ln -s "$tool_path" "$native_bin/$tool"; fi
 done
 # Run both suites even if one fails, so each run reports complete evidence.
@@ -40,5 +40,7 @@ sudo env PATH="$native_bin" \
 if [ "$(uname -s)" = Darwin ]; then
   sudo env PATH="$native_bin" RAYMOND_PRIVILEGED_SMOKE=1 \
     "$root/bin/raymond-install-acceptance" -test.v -test.run '^TestNativeBootoutWaitsForExit$' -test.timeout=3m 2>&1 | tee -a "$root/acceptance.log" || status=1
+  # Homebrew runs as the ordinary account; only raymond setup elevates.
+  RAYMOND_ARCHIVE_DIR="$root/dist" "$root/scripts/test-homebrew.sh" 2>&1 | tee -a "$root/acceptance.log" || status=1
 fi
 exit "$status"
