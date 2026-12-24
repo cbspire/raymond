@@ -8,12 +8,12 @@ import (
 )
 
 func TestIdentity(t *testing.T) {
-	for s, want := range map[string]uint32{"65534": 65534, "-2": 4294967294, "4294967294": 4294967294} {
+	for s, want := range map[string]int{"65534": 65534, "-2": 4294967294, "4294967294": 4294967294} {
 		if got, e := identity(s); e != nil || got != want {
 			t.Errorf("%s: %d %v", s, got, e)
 		}
 	}
-	for _, s := range []string{"0", "-1", "4294967295", "4294967296", "-4294967296", "", "root"} {
+	for _, s := range []string{"0", "-1", "4294967295", "4294967296", "-4294967296", "-4294967295", "-2147483649", "9223372036854775808", "", "root"} {
 		if _, e := identity(s); e == nil {
 			t.Errorf("accepted %q", s)
 		}
