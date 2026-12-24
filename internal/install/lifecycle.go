@@ -38,6 +38,9 @@ func root() error {
 	}
 	return nil
 }
+
+// native reports a tool's output only as part of its error, so that successful
+// steps stay concise.
 func native(name string, args ...string) error {
 	return runNative(false, name, args...)
 }
@@ -55,14 +58,30 @@ func runNative(quiet bool, name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	c := exec.CommandContext(ctx, path, args...)
-	if !quiet {
-		c.Stdout = os.Stdout
-		c.Stderr = os.Stderr
+	if quiet {
+		return c.Run()
 	}
-	if e := c.Run(); e != nil {
-		return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), e)
+	output, e := c.CombinedOutput()
+	if e == nil {
+		return nil
 	}
-	return nil
+	detail := strings.TrimSpace(strings.ToValidUTF8(string(output), "?"))
+	if len(detail) > 1000 {
+		detail = "…" + strings.ToValidUTF8(detail[len(detail)-1000:], "")
+	}
+	if detail != "" {
+		detail = ": " + detail
+	}
+	return fmt.Errorf("%s %s: %w%s", name, strings.Join(args, " "), e, detail)
+}
+
+// showNative prints a tool's own report for status commands.
+func showNative(path string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, path, args...)
+	c.Stdout, c.Stderr = os.Stdout, os.Stderr
+	return c.Run()
 }
 
 // bootout removes a launchd service and waits until launchd has forgotten it.
@@ -408,13 +427,13 @@ func Control(action string) error {
 			if e := trusted("/etc/systemd/system/raymond.service"); e != nil {
 				return e
 			}
-			return native("systemctl", "status", "raymond.service")
+			return showNative("/usr/bin/systemctl", "--no-pager", "status", "raymond.service")
 		}
 		if runtime.GOOS == "darwin" {
 			if e := trusted("/Library/LaunchDaemons/dev.raymond.plist"); e != nil {
 				return e
 			}
-			return native("launchctl", "print", "system/dev.raymond")
+			return showNative("/bin/launchctl", "print", "system/dev.raymond")
 		}
 		return fmt.Errorf("unsupported platform")
 	}

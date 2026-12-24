@@ -100,7 +100,7 @@ func setupCommand(args []string) error {
 		if e = enrollSetup(path); e != nil {
 			return e
 		}
-		fmt.Println("Raymond management enrolled. Future dashboard and CLI operations need no sudo.")
+		fmt.Println("Service installed and started. Later commands need no password.")
 		return nil
 	}
 	// A deliberate root-only legacy installation has no ordinary account to enroll.

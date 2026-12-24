@@ -11,7 +11,7 @@ cache=${RAYMOND_GUEST_CACHE:-$root/bin/guest}
 image=raymond-systemd-test:local
 kernel_version=6.18.56
 kernel_sha256=4633bbda2ab95eaf2a7af4041236451d6759c72e6946265531af4b3aacefbf89
-suites=(lifecycle experience manager coredns unit)
+suites=(lifecycle restart experience manager coredns unit)
 fail() { printf 'container tests: %s\n' "$*" >&2; exit 1; }
 command -v container >/dev/null || fail 'Apple Container is required'
 [ "$(uname -m)" = arm64 ] || fail 'Apple Container guests require Apple silicon'
@@ -36,6 +36,7 @@ stage=$(mktemp -d)
 id="raymond-test-$$"
 cleanup() {
   for suite in "${suites[@]}"; do container stop "$id-$suite" >/dev/null 2>&1 || true; done
+  container delete "$id-restart" >/dev/null 2>&1 || true
   container network delete "$id" >/dev/null 2>&1 || true
   rm -rf "$stage"
 }
@@ -66,9 +67,17 @@ cp test/container/guest.sh "$stage/guest.sh"
 container network create --internal "$id" >/dev/null
 for suite in "${suites[@]}"; do
   (
-    container run -d --rm --name "$id-$suite" --cap-add ALL --cpus 2 --memory 1g --kernel "$cache/Image" \
+    # A guest that restarts must outlive its first stop; cleanup deletes it.
+    remove=--rm
+    [ "$suite" != restart ] || remove=--label=raymond-test
+    container run -d "$remove" --name "$id-$suite" --cap-add ALL --cpus 2 --memory 1g --kernel "$cache/Image" \
       --network "$id" --mount "type=bind,source=$stage,target=/stage,readonly" "$image" >/dev/null
     container exec "$id-$suite" bash /stage/guest.sh "$suite"
+    if [ "$suite" = restart ]; then
+      container stop "$id-$suite"
+      container start "$id-$suite"
+      container exec "$id-$suite" bash /stage/guest.sh restarted
+    fi
   ) >"$stage/$suite.log" 2>&1 &
   pids+=("$!")
 done

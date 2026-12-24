@@ -10,6 +10,8 @@ test/container/run.sh         # build candidates and run every suite
 | Suite | Coverage |
 | --- | --- |
 | `lifecycle` | Packaged install, native DNS, crash recovery, conflicts, uninstall, offline runtime |
+| `restart` | Installation, then a full guest VM restart with a new boot ID; service, manager and DNS must return without help |
+| `experience` | Installer as an ordinary account, first wildcard route, repeated install and uninstall, with timings |
 | `manager` | 0.1.1 migration, enrollment, dashboard sessions, updates, rollback and cleanup |
 | `coredns` | A real CoreDNS on port 53 delegating a zone to Raymond on `127.0.0.43:1053` |
 | `unit` | Unit and integration tests as root and as an ordinary account, including the privilege drop |

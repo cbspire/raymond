@@ -422,6 +422,7 @@ func TestNativeManagedLifecycle(t *testing.T) {
 				return realOwner(ctx, r)
 			}
 		}
+		began := time.Now()
 		operation, e := j.Enqueue(control.Request{Action: "update", Version: version})
 		if e != nil {
 			t.Fatal(e)
@@ -437,6 +438,7 @@ func TestNativeManagedLifecycle(t *testing.T) {
 		if failCLI {
 			expected = "failed"
 		}
+		t.Logf("TIMING upgrade to %s (%s): %.1fs", version, result.Status, time.Since(began).Seconds())
 		if result.Status != expected {
 			t.Fatalf("native update status %s: %s", result.Status, result.Error)
 		}
