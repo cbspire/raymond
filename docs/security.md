@@ -31,4 +31,10 @@ Dropped-UID helpers reject UID/GID values outside the native 32-bit identity ran
 
 Sessions expire after 30 days and are limited to 64; a new launch retires the oldest one. `raymond dashboard --revoke` ends every browser session and pending launch immediately. `DELETE /api/v1/session` ends only the calling browser session and needs its CSRF token.
 
+Stopping Raymond ends every dashboard session, and an open tab forgets its session. On macOS any local account may listen on port 80 of every address, so while Raymond is not running such a listener receives requests meant for `raymond.test`. The same applies for a few seconds during a restart, an update or a crash, when open tabs still hold a session: over plain HTTP the browser cannot tell the listeners apart. On a Mac shared with untrusted accounts, close dashboard tabs when you finish and run `raymond dashboard --revoke`. HTTPS, planned for v0.2, addresses this.
+
+Requests without a session are cheap by design: the manager caches the dashboard hostname, handles at most 32 browser requests at once and never lets them block the owner's commands.
+
+After enrollment, the owner can change any setting without a password, including the DNS zones, which apply to the whole machine. Code running as the owner therefore can route any domain to loopback, but cannot gain root.
+
 On macOS, `/var/log/raymond.log` and `/var/log/raymond-manager.log` are limited to root and administrators (`0640 root:admin`), because request paths can be sensitive to other accounts. Each is bounded to about 10 MiB plus one `.1` file of earlier history. The service opens both files before giving up root, refuses links and files it does not own, and later truncates and copies only through those descriptors, so rotation needs no privilege and follows no path. Linux logs follow the systemd journal's access rules.

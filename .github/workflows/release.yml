@@ -34,6 +34,8 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
+          # Release builds never reuse caches written by other workflow runs.
+          cache: false
       - name: Refuse release replay
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,7 +52,14 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # GoReleaser leaves a draft, so nothing is public before it has provenance.
       # Signed build provenance for every archive listed in the checksum manifest.
       - uses: actions/attest@v4
         with:
           subject-checksums: dist/checksums.txt
+      - name: Publish the attested draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "$RELEASE_TAG" --draft=false --verify-tag

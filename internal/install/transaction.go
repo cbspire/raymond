@@ -217,7 +217,7 @@ func ApplyManaged(t *Transaction, configPath, executable string) error {
 	if e := uninstallMode(true); e != nil {
 		return e
 	}
-	if e := installSourceMode(configPath, executable, true); e != nil {
+	if e := installSourceMode(configPath, executable, installOptions{replaceBinary: true}); e != nil {
 		return e
 	}
 	if e := controlLocked("start"); e != nil {
@@ -225,6 +225,12 @@ func ApplyManaged(t *Transaction, configPath, executable string) error {
 	}
 	t.Phase = "applied"
 	return t.persist()
+}
+
+// ProvesBinary reports whether this transaction published or replaced the protected
+// executable with this digest.
+func (t *Transaction) ProvesBinary(hash string) bool {
+	return hash != "" && (hash == t.NewBinaryHash || hash == t.BinaryHash)
 }
 func CommitManaged(t *Transaction) error { t.Phase = "committed"; return t.persist() }
 func RollbackManaged(t *Transaction) error {
@@ -285,11 +291,11 @@ func RollbackManaged(t *Transaction) error {
 		t.Phase = "rolled-back"
 		return t.persist()
 	}
-	if e = installSourceMode(rollbackDir+"/config.yaml", rollbackDir+"/raymond", true); e != nil {
+	if e = installSourceMode(rollbackDir+"/config.yaml", rollbackDir+"/raymond", installOptions{replaceBinary: true, restoring: true}); e != nil {
 		return e
 	}
 	if t.Running {
-		if e = controlLocked("start"); e != nil {
+		if e = controlMode("start", true); e != nil {
 			return e
 		}
 	}
@@ -360,6 +366,25 @@ func PublishBootstrap(t *Transaction, executable string) error {
 		}
 	}
 	return control.AtomicJSON(statePath, s)
+}
+
+// ActiveStamp changes whenever the active configuration may have changed. Reading
+// it is cheap, unlike verifying every installed resource.
+func ActiveStamp() string {
+	stamp := ""
+	for _, path := range []string{ConfigPath, rollbackManifest} {
+		st, e := os.Lstat(path)
+		if e != nil {
+			stamp += "absent;"
+			continue
+		}
+		inode := uint64(0)
+		if identity, ok := st.Sys().(*syscall.Stat_t); ok {
+			inode = identity.Ino
+		}
+		stamp += fmt.Sprintf("%d:%d:%d;", inode, st.Size(), st.ModTime().UnixNano())
+	}
+	return stamp
 }
 
 func PreviousConfig(t *Transaction) ([]byte, error) {

@@ -36,7 +36,13 @@ func Decode(w http.ResponseWriter, r *http.Request, v any) error {
 	}
 	return nil
 }
+
+// maxBrowserRequests bounds requests that carry only the proxy credential, which
+// any local process can use through the dashboard host.
+const maxBrowserRequests = 32
+
 func Handler(b Backend, a *Auth, owner, proxy string) http.Handler {
+	browser := make(chan struct{}, maxBrowserRequests)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -52,6 +58,13 @@ func Handler(b Backend, a *Auth, owner, proxy string) http.Handler {
 			return
 		}
 		if !isOwner {
+			select {
+			case browser <- struct{}{}:
+				defer func() { <-browser }()
+			default:
+				Failure(w, &Error{503, "too many dashboard requests; retry shortly"})
+				return
+			}
 			active, err := b.ActiveConfig()
 			if err != nil {
 				Failure(w, &Error{503, "active dashboard configuration unavailable"})
@@ -165,6 +178,14 @@ func Handler(b Backend, a *Auth, owner, proxy string) http.Handler {
 			if e != nil {
 				Failure(w, e)
 				return
+			}
+			// While Raymond is stopped, another local account could listen on every
+			// address and receive the session of a tab that stayed open.
+			if in.Action == "stop" {
+				if e = a.RevokeAll(); e != nil {
+					Failure(w, &Error{500, "stopping, but could not revoke dashboard access"})
+					return
+				}
 			}
 			JSON(w, http.StatusAccepted, op)
 		case strings.HasPrefix(r.URL.Path, Prefix+"operations/") && r.Method == "GET":

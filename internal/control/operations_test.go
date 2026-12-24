@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cbspire/raymond/internal/config"
 )
@@ -450,5 +451,43 @@ func TestOperationsRejectPublicDirectory(t *testing.T) {
 	if j, e := OpenOperations(dir); e == nil {
 		j.Close()
 		t.Fatal("accepted public journal directory")
+	}
+}
+
+func TestJournalStaysReadableAfterHostileErrorsAndClockChanges(t *testing.T) {
+	dir := privateTempDir(t)
+	j, e := OpenOperations(dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer j.Close()
+	for _, failure := range []string{strings.Repeat("é", 4000), "a" + strings.Repeat("é", 4000), strings.Repeat("\xff", 4096)} {
+		op, e := j.Enqueue(Request{Action: "retry"})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = j.Start(op.ID); e != nil {
+			t.Fatal(e)
+		}
+		if e = j.Finish(op.ID, nil, errors.New(failure)); e != nil {
+			t.Fatal(e)
+		}
+		if _, e = SnapshotOperations(dir); e != nil {
+			t.Fatalf("manager cannot read its own journal: %v", e)
+		}
+	}
+	// The clock is set back while an operation is active.
+	op, e := j.Enqueue(Request{Action: "retry"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	last := &j.data.Operations[len(j.data.Operations)-1].Operation
+	last.Created = last.Created.Add(time.Hour)
+	last.Updated = last.Created
+	if e = j.Start(op.ID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = SnapshotOperations(dir); e != nil {
+		t.Fatalf("clock change corrupted the journal: %v", e)
 	}
 }

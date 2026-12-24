@@ -161,7 +161,32 @@ func installLocked(path string) error {
 	}
 	return installSourceLocked(path, exe)
 }
-func installSourceLocked(path, exe string) error { return installSourceMode(path, exe, false) }
+func installSourceLocked(path, exe string) error {
+	return installSourceMode(path, exe, installOptions{})
+}
+
+type installOptions struct {
+	replaceBinary bool
+	// restoring puts back a configuration that was already running. Conflicts that
+	// appeared since then must not turn a rollback into an outage.
+	restoring bool
+}
+
+// CheckActivation reports conflicts that would make a replacement fail, while the
+// running service is still untouched.
+func CheckActivation(path string) error {
+	c, e := config.Load(path)
+	if e != nil {
+		return e
+	}
+	if e = validateServiceListeners(c, runtime.GOOS); e != nil {
+		return e
+	}
+	if e = diagnostics.CheckWildcardListeners(c); e != nil {
+		return e
+	}
+	return PlatformCheck(c.DNS.Zones...)
+}
 
 // Native service addresses stay fixed so alias ownership and cleanup remain bounded.
 // macOS split DNS can select a port; systemd-resolved requires DNS port 53.
@@ -185,7 +210,7 @@ func validateServiceListeners(c config.Config, platform string) error {
 	return nil
 }
 
-func installSourceMode(path, exe string, replaceBinary bool) error {
+func installSourceMode(path, exe string, options installOptions) error {
 	c, e := config.Load(path)
 	if e != nil {
 		return e
@@ -241,13 +266,17 @@ func installSourceMode(path, exe string, replaceBinary bool) error {
 		return e
 	}
 	// Detect conflicts that need no aliases before creating owned OS resources.
-	if e = diagnostics.CheckWildcardListeners(c); e != nil {
-		return e
+	if !options.restoring {
+		if e = diagnostics.CheckWildcardListeners(c); e != nil {
+			return e
+		}
 	}
 	var created []string
 	if runtime.GOOS == "linux" {
-		if e = PlatformCheck(c.DNS.Zones...); e != nil {
-			return e
+		if !options.restoring {
+			if e = PlatformCheck(c.DNS.Zones...); e != nil {
+				return e
+			}
 		}
 		if _, e = net.InterfaceByName("raymond0"); e == nil {
 			return fmt.Errorf("raymond0 already exists; refusing ambiguous ownership")
@@ -273,12 +302,12 @@ func installSourceMode(path, exe string, replaceBinary bool) error {
 		}
 	}
 	// On macOS missing aliases cannot be bind-checked until explicitly added.
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" && !options.restoring {
 		if e = diagnostics.Check(c); e != nil {
 			return e
 		}
 	}
-	if e = applyResources(statePath, files, created, replaceBinary); e != nil {
+	if e = applyResources(statePath, files, created, options.replaceBinary); e != nil {
 		return e
 	}
 	fail := func(e error) error {
@@ -288,8 +317,10 @@ func installSourceMode(path, exe string, replaceBinary bool) error {
 		if e = ensureAliasesLocked(); e != nil {
 			return fail(e)
 		}
-		if e = diagnostics.Check(c); e != nil {
-			return fail(e)
+		if !options.restoring {
+			if e = diagnostics.Check(c); e != nil {
+				return fail(e)
+			}
 		}
 	} else {
 		if e = native("systemctl", "daemon-reload"); e != nil {
@@ -397,7 +428,8 @@ func Control(action string) error {
 	defer unlock()
 	return controlLocked(action)
 }
-func controlLocked(action string) error {
+func controlLocked(action string) error { return controlMode(action, false) }
+func controlMode(action string, restoring bool) error {
 	if action != "status" {
 		if e := root(); e != nil {
 			return e
@@ -412,8 +444,10 @@ func controlLocked(action string) error {
 			if e != nil {
 				return e
 			}
-			if e = PlatformCheck(c.DNS.Zones...); e != nil {
-				return e
+			if !restoring {
+				if e = PlatformCheck(c.DNS.Zones...); e != nil {
+					return e
+				}
 			}
 			if _, e = net.InterfaceByName("raymond0"); e != nil {
 				if e = native("networkctl", "reload"); e != nil {

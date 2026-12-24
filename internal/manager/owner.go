@@ -129,17 +129,9 @@ func OwnerHelper(input io.Reader, output io.Writer) error {
 		if e != nil {
 			return e
 		}
-		dir := filepath.Join(home, ".raymond")
-		if e = os.MkdirAll(dir, 0700); e != nil {
-			return e
-		}
-		st, e := os.Lstat(dir)
+		dir, e := ownerDirectory(home)
 		if e != nil {
 			return e
-		}
-		identity, ok := st.Sys().(*syscall.Stat_t)
-		if !ok || !st.IsDir() || int(identity.Uid) != os.Geteuid() || st.Mode().Perm() != 0700 {
-			return fmt.Errorf("owner credential directory must be private and owned")
 		}
 		name := "control.json"
 		if r.Action == "launch" {
@@ -149,7 +141,7 @@ func OwnerHelper(input io.Reader, output io.Writer) error {
 		if e = install.SafePath(path); e != nil {
 			return e
 		}
-		if st, e = os.Lstat(path); e == nil {
+		if st, e := os.Lstat(path); e == nil {
 			if !st.Mode().IsRegular() || int(st.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() || st.Mode().Perm()&0077 != 0 {
 				return fmt.Errorf("unsafe owner credential file")
 			}
@@ -163,6 +155,14 @@ func OwnerHelper(input io.Reader, output io.Writer) error {
 			return e
 		}
 	case "check-cli":
+		// Enrollment stores its credential last; prove now that it will be able to.
+		home, e := os.UserHomeDir()
+		if e != nil {
+			return e
+		}
+		if _, e = ownerDirectory(home); e != nil {
+			return e
+		}
 		if _, e := ownedBytes(r.Path, 256<<20, false); e != nil {
 			return e
 		}
@@ -173,6 +173,27 @@ func OwnerHelper(input io.Reader, output io.Writer) error {
 		return fmt.Errorf("unknown owner helper action")
 	}
 	return json.NewEncoder(output).Encode(result)
+}
+
+// ownerDirectory returns the owner's private directory. An existing directory that
+// only the owner can write is tightened, since older setups accepted mode 0755.
+func ownerDirectory(home string) (string, error) {
+	dir := filepath.Join(home, ".raymond")
+	if e := os.MkdirAll(dir, 0700); e != nil {
+		return "", e
+	}
+	st, e := os.Lstat(dir)
+	if e != nil {
+		return "", e
+	}
+	identity, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || !st.IsDir() || int(identity.Uid) != os.Geteuid() || st.Mode().Perm()&0022 != 0 {
+		return "", fmt.Errorf("%s must be a directory that only you can write; run: chmod 700 %q", dir, dir)
+	}
+	if st.Mode().Perm() != 0700 {
+		return dir, os.Chmod(dir, 0700)
+	}
+	return dir, nil
 }
 func ownedBytes(path string, limit int64, private bool) ([]byte, error) {
 	if e := install.SafePath(path); e != nil {

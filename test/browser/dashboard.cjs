@@ -190,6 +190,10 @@ const server = http.createServer((req,res) => {
  await page.getByRole('button',{name:'Sign out',exact:true}).click();await page.getByText(/Signed out/).waitFor();
  assert.ok(signedOut);assert.equal(await page.evaluate(() => sessionStorage.getItem('raymond-session')),null);
  await page.evaluate(() => sessionStorage.setItem('raymond-session','test-session'));
+ await page.reload(); await page.getByRole('button',{name:'System',exact:true}).click();
+ await page.locator('#stop').click(); await page.getByRole('button',{name:'Continue'}).click(); await page.getByText(/Raymond is stopping/).waitFor();
+ assert.equal(await page.evaluate(() => sessionStorage.getItem('raymond-session')),null,'stopping must drop the session before another listener can receive it');
+ await page.evaluate(() => sessionStorage.setItem('raymond-session','test-session'));
  pending = true; await page.reload(); await page.getByText('Saved changes are waiting to be applied.').waitFor();
  disconnected = true; await page.reload(); await page.getByText(/Management unavailable/).waitFor();
  assert.equal(await page.locator('#stop').isEnabled(),false);

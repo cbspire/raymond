@@ -228,14 +228,13 @@ func uninstallManagementLocked() error {
 			return e
 		}
 	}
-	// A failed fresh enrollment has no proxy journal yet. Its retained transaction
+	// A failed enrollment or replacement may leave no proxy journal. Its transaction
 	// proves ownership of the bootstrap binary; never remove an unrelated executable.
 	if _, err := os.Stat(statePath); os.IsNotExist(err) {
-		if transaction, err := LoadTransaction(); err == nil && transaction.NewInstall {
+		if transaction, err := LoadTransaction(); err == nil {
 			binary, err := readProtected(binaryPath(), 256<<20)
 			if err == nil {
-				hash := digest(binary)
-				if hash != transaction.NewBinaryHash && hash != transaction.BinaryHash {
+				if !transaction.ProvesBinary(digest(binary)) {
 					return fmt.Errorf("bootstrap executable changed; refusing cleanup")
 				}
 				if err = os.Remove(binaryPath()); err != nil {

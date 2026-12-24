@@ -165,6 +165,17 @@ SH
   bash "$root/scripts/install.sh" > /dev/null
   [ "$(wc -l < "$SETUP_LOG" | tr -d ' ')" = 2 ]
   [ "$(grep -c '# Raymond' "$HOME/.zshrc")" = 1 ]
+  # A Homebrew installation is left to Homebrew, before anything is downloaded.
+  mkdir -p "$tmp/brew/bin" "$tmp/brew/Cellar/raymond/0.1.0/bin"
+  cp "$tmp/files/raymond" "$tmp/brew/Cellar/raymond/0.1.0/bin/raymond"
+  ln -s ../Cellar/raymond/0.1.0/bin/raymond "$tmp/brew/bin/raymond"
+  : > "$CURL_LOG"
+  if PATH="$tmp/brew/bin:$PATH" bash "$root/scripts/install.sh" > "$tmp/error.log" 2>&1; then
+    echo 'Installer competed with Homebrew' >&2; exit 1
+  fi
+  grep -F 'brew upgrade raymond' "$tmp/error.log" > /dev/null
+  [ ! -s "$CURL_LOG" ]
+  [ "$(wc -l < "$SETUP_LOG" | tr -d ' ')" = 2 ]
   printf '#!/bin/sh\necho previous\n' > "$HOME/.local/bin/raymond"
   export SETUP_FAIL=1
   reject 'failed setup'

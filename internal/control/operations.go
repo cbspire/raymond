@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cbspire/raymond/internal/release"
 	"golang.org/x/sys/unix"
@@ -126,23 +127,29 @@ func (j *Operations) load() error {
 	if e = d.Decode(&extra); e != io.EOF {
 		return fmt.Errorf("invalid operation journal trailing data")
 	}
-	if j.data.Version != 1 || len(j.data.Operations) > operationHistory {
+	return j.data.validate()
+}
+
+// validate applies to every published journal as well as to every loaded one, so
+// that a manager can always read back what it wrote.
+func (data operationData) validate() error {
+	if data.Version != 1 || len(data.Operations) > operationHistory {
 		return fmt.Errorf("unsupported operation journal")
 	}
 	seen, active := map[string]bool{}, 0
-	for i, r := range j.data.Operations {
+	for i, r := range data.Operations {
 		o := r.Operation
 		if !validOperationID(o.ID) || seen[o.ID] || o.Action != r.Request.Action || o.Created.IsZero() || o.Updated.Before(o.Created) {
 			return fmt.Errorf("invalid operation journal record")
 		}
-		if e = validateRequest(r.Request); e != nil {
+		if e := validateRequest(r.Request); e != nil {
 			return e
 		}
 		seen[o.ID] = true
 		switch o.Status {
 		case "queued", "running":
 			active++
-			if i != len(j.data.Operations)-1 || len(o.Result) != 0 {
+			if i != len(data.Operations)-1 || len(o.Result) != 0 {
 				return fmt.Errorf("invalid active operation record")
 			}
 		case "succeeded", "failed":
@@ -220,6 +227,9 @@ func (j *Operations) publish(next operationData) error {
 	}
 	if j.failure != nil {
 		return fmt.Errorf("operation journal requires recovery: %w", j.failure)
+	}
+	if e := next.validate(); e != nil {
+		return e
 	}
 	b, e := json.Marshal(next)
 	if e != nil {
@@ -317,6 +327,10 @@ func (j *Operations) change(id string, f func(*Operation) error) error {
 			return e
 		}
 		o.Updated = time.Now().UTC()
+		// The clock may have been set back since the operation was created.
+		if o.Updated.Before(o.Created) {
+			o.Updated = o.Created
+		}
 		return j.publish(next)
 	}
 	return &Error{404, "operation not found"}
@@ -345,16 +359,26 @@ func (j *Operations) Progress(id, phase string) error {
 	})
 }
 
+// boundedMessage keeps whole valid UTF-8 characters. JSON would otherwise expand
+// each broken byte and exceed the limit when the journal is read back.
+func boundedMessage(message string, limit int) string {
+	message = strings.ToValidUTF8(message, "?")
+	if len(message) <= limit {
+		return message
+	}
+	for limit > 0 && !utf8.RuneStart(message[limit]) {
+		limit--
+	}
+	return message[:limit]
+}
+
 func (j *Operations) Finish(id string, result json.RawMessage, failure error) error {
 	if len(result) > 64<<10 || (len(result) > 0 && !json.Valid(result)) {
 		return fmt.Errorf("invalid operation result")
 	}
 	message := ""
 	if failure != nil {
-		message = failure.Error()
-		if len(message) > 4096 {
-			message = message[:4096]
-		}
+		message = boundedMessage(failure.Error(), 4096)
 	}
 	return j.change(id, func(o *Operation) error {
 		if o.Status != "running" {

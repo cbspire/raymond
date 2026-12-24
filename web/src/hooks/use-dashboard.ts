@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, forgetSession, rememberSession } from "../lib/api";
+import { api, forgetSession, hasSession, rememberSession } from "../lib/api";
 import type { Config, Operation, State } from "../lib/types";
 export function useDashboard() {
   const [state, setState] = useState<State>();
@@ -103,7 +103,7 @@ export function useDashboard() {
     }
     void boot();
     const interval = setInterval(() => {
-      if (!running.current && !connected.current) void boot();
+      if (!running.current && !connected.current && hasSession()) void boot();
     }, 10000);
     return () => {
       controller.abort();
@@ -140,6 +140,17 @@ export function useDashboard() {
           csrf.current,
           signal,
         );
+        if (action === "stop") {
+          // Stopping ends every session, and nothing answers here afterwards.
+          forgetSession();
+          csrf.current = "";
+          connected.current = false;
+          setOnline(false);
+          setNotice(
+            "Raymond is stopping. Run raymond start and then raymond dashboard to return.",
+          );
+          return;
+        }
         op = await monitorOperation(
           op,
           signal,
@@ -153,14 +164,6 @@ export function useDashboard() {
             op.error ||
               "The operation failed. Your saved changes may still be pending.",
           );
-        if (action === "stop") {
-          setOnline(false);
-          connected.current = false;
-          setNotice(
-            "Raymond is stopped. Run raymond start to bring your workspace back.",
-          );
-          return;
-        }
         const next = await api<State>("state", undefined, "", signal);
         setState(next);
         setDraft(

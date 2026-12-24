@@ -502,6 +502,15 @@ func TestNativeManagedLifecycle(t *testing.T) {
 	if e = install.ApplyManaged(transaction, protectedConfig, next); e != nil {
 		t.Fatal(e)
 	}
+	// Another app may start listening on every address while a change is applied.
+	// macOS lets any account do that on port 80; recovery must still succeed.
+	var wildcard net.Listener
+	if runtime.GOOS == "darwin" {
+		if wildcard, e = net.Listen("tcp4", "0.0.0.0:80"); e != nil {
+			t.Fatal(e)
+		}
+		defer wildcard.Close()
+	}
 	j.Close()
 	unlock()
 	if recovered := nativeWaitOperation(t, socketClient, interrupted.ID); recovered.Status != "failed" {
@@ -509,6 +518,32 @@ func TestNativeManagedLifecycle(t *testing.T) {
 	}
 	if state().Version != "0.1.2" {
 		t.Fatal("orphan recovery did not restore manager")
+	}
+	if wildcard != nil {
+		servicePID := func() string {
+			out := string(nativeCommand(t, "/bin/launchctl", "print", "system/dev.raymond"))
+			_, rest, _ := strings.Cut(out, "\tpid = ")
+			pid, _, _ := strings.Cut(rest, "\n")
+			return pid
+		}
+		var untouched string
+		nativeEventually(t, "restored service", func() error {
+			if untouched = servicePID(); untouched == "" {
+				return fmt.Errorf("no process")
+			}
+			return nil
+		})
+		// A conflicting change is refused before the running service is touched.
+		if e = socketClient.Call(ctx, "POST", control.Prefix+"operations", control.Request{Action: "retry"}, &op); e != nil {
+			t.Fatal(e)
+		}
+		if done := nativeWaitOperation(t, socketClient, op.ID); done.Status != "failed" || !strings.Contains(done.Error, "wildcard") {
+			t.Fatalf("wildcard conflict: %s %s", done.Status, done.Error)
+		}
+		if got := servicePID(); got != untouched {
+			t.Fatalf("refused change restarted the service: %s to %s", untouched, got)
+		}
+		wildcard.Close()
 	}
 	// Browser sessions survive replacement and rollback, while unauthenticated and
 	// cross-origin mutations remain rejected by the real installed proxy.

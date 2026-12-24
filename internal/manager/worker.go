@@ -236,6 +236,12 @@ func replace(ctx context.Context, b *Backend, j *control.Operations, op control.
 	if e = control.AtomicWrite(cfg, saved.Data, 0600); e != nil {
 		return nil, e
 	}
+	// Refuse conflicts while the running service is still untouched.
+	if b.RequireEnrollment {
+		if e = install.CheckActivation(cfg); e != nil {
+			return nil, e
+		}
+	}
 	executable := install.ManagedBinary()
 	var cli []byte
 	target := ""

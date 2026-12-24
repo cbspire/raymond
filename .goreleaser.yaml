@@ -38,6 +38,8 @@ release:
     owner: cbspire
     name: raymond
   mode: keep-existing
+  # The release workflow publishes the draft after attesting its archives.
+  draft: true
   prerelease: auto
 changelog:
   use: git

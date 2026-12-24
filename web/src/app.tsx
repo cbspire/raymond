@@ -42,7 +42,7 @@ export function App() {
     const messages: Record<string, [string, string]> = {
       stop: [
         "Stop Raymond?",
-        "Your local addresses and this dashboard will stop responding. Run raymond start in your terminal to bring them back.",
+        "Your local addresses will stop responding and every dashboard tab will be signed out. Run raymond start and then raymond dashboard to return.",
       ],
       restart: [
         "Restart Raymond?",

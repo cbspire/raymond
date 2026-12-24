@@ -465,12 +465,11 @@ func uninstallCommand() error {
 		if err != nil {
 			return err
 		}
-		hash := config.Revision(data)
-		if !transaction.NewInstall || (hash != transaction.NewBinaryHash && hash != transaction.BinaryHash) {
+		if !transaction.ProvesBinary(config.Revision(data)) {
 			return fmt.Errorf("unproven bootstrap binary")
 		}
 	}
-	dir, e := os.MkdirTemp("", "raymond-uninstall-")
+	dir, e := os.MkdirTemp("/tmp", "raymond-uninstall-")
 	if e != nil {
 		return e
 	}

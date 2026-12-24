@@ -280,3 +280,78 @@ func TestConfiguredDashboardBrowserBoundary(t *testing.T) {
 		t.Fatalf("unexpected operations: %d", b.calls)
 	}
 }
+
+type blockingBackend struct {
+	stubBackend
+	entered, release chan struct{}
+}
+
+func (b *blockingBackend) ActiveConfig() (config.Config, error) {
+	b.entered <- struct{}{}
+	<-b.release
+	return config.Config{}, nil
+}
+
+func TestBrowserRequestsAreBounded(t *testing.T) {
+	a, e := NewAuth(filepath.Join(t.TempDir(), "auth.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	b := &blockingBackend{entered: make(chan struct{}, maxBrowserRequests+1), release: make(chan struct{})}
+	h := Handler(b, a, "owner", "proxy")
+	call := func(credential string) int {
+		r := httptest.NewRequest("GET", "http://raymond.test"+Prefix+"state", nil)
+		r.Header.Set("Authorization", "Bearer "+credential)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	done := make(chan int, maxBrowserRequests)
+	for range maxBrowserRequests {
+		go func() { done <- call("proxy") }()
+	}
+	for range maxBrowserRequests {
+		<-b.entered
+	}
+	if got := call("proxy"); got != 503 {
+		t.Fatalf("unbounded browser request: %d", got)
+	}
+	if got := call("owner"); got != 200 {
+		t.Fatalf("browser load blocked the owner: %d", got)
+	}
+	close(b.release)
+	for range maxBrowserRequests {
+		if got := <-done; got != 401 {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestStopEndsDashboardSessions(t *testing.T) {
+	a, e := NewAuth(filepath.Join(t.TempDir(), "auth.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := Handler(&stubBackend{}, a, "owner", "proxy")
+	for _, tc := range []struct {
+		action string
+		alive  bool
+	}{{"restart", true}, {"stop", false}} {
+		launch, e := a.Launch()
+		if e != nil {
+			t.Fatal(e)
+		}
+		session, _, e := a.Exchange(launch)
+		if e != nil {
+			t.Fatal(e)
+		}
+		r := httptest.NewRequest("POST", "http://control"+Prefix+"operations", strings.NewReader(`{"action":"`+tc.action+`"}`))
+		r.Header.Set("Authorization", "Bearer owner")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if _, alive := a.Session(session); w.Code != 202 || alive != tc.alive {
+			t.Fatalf("%s: status %d, session alive %v", tc.action, w.Code, alive)
+		}
+	}
+}

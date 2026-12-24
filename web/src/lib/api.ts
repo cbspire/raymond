@@ -7,6 +7,10 @@ export function sessionHeaders(): Record<string, string> {
   return token ? { "X-Raymond-Session": token } : {};
 }
 
+export function hasSession(): boolean {
+  return sessionStorage.getItem(sessionKey) !== null;
+}
+
 export function rememberSession(token: string) {
   sessionStorage.setItem(sessionKey, token);
 }
