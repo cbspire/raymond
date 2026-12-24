@@ -7,6 +7,8 @@ for _ in $(seq 60); do
   case "$state" in running|degraded) break;; esac
   sleep 0.5
 done
+# Booted systemd hosts share mounts; guests do not, which hides service credentials.
+mount --make-rshared /
 systemctl is-active systemd-networkd systemd-resolved
 export RAYMOND_PRIVILEGED_SMOKE=1 RAYMOND_TEST_USER=tester RAYMOND_ARCHIVE_DIR=/stage/dist RAYMOND_INSTALL_SCRIPT=/stage/dist/install.sh
 cd /tmp

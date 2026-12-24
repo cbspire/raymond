@@ -46,6 +46,10 @@ The referenced run measured 50 native-OS-resolved concurrent requests at about 2
 
 `test/container/run.sh` runs the Linux lifecycle, management, CoreDNS coexistence and privilege-drop suites in disposable Apple Container guests on Apple silicon. See [its guide](../test/container/README.md). Guests are Ubuntu 24.04/arm64 with a kernel rebuilt to add dummy interfaces; hosted Ubuntu amd64 and macOS arm64 jobs remain the release gate.
 
+All four suites passed on 2026-12-24 for the 0.1.2 candidate: packaged lifecycle and offline runtime; 0.1.1 migration, owner enrollment without further sudo, dashboard sessions, native update, rollback and cleanup; CoreDNS 1.15.0 on port 53 delegating to Raymond on port 1053; and the unit suites as root and as an ordinary account.
+
+Not yet run for this candidate: every native macOS check, including the privilege drop, log permissions and custom DNS port installation, and native Ubuntu amd64. Run the **Privileged OS integration** workflow before tagging.
+
 ## Distribution and release checks
 
 The **Privileged OS integration** workflow uploads candidate archives, checksums, metadata, installer and configuration/docs. Its immutable artifact names include the tested Git SHA; evidence logs are uploaded per OS. Artifacts expire after 14 days. Candidate versions are `0.1.2-rc.g<commit>`, while final tagged releases use their actual version.
