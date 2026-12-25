@@ -46,11 +46,11 @@ The referenced run measured 50 native-OS-resolved concurrent requests at about 2
 
 `test/container/run.sh` runs the Linux lifecycle, management, CoreDNS coexistence and privilege-drop suites in disposable Apple Container guests on Apple silicon. See [its guide](../test/container/README.md). Guests are Ubuntu 24.04/arm64 with a kernel rebuilt to add dummy interfaces; hosted Ubuntu amd64 and macOS arm64 jobs remain the release gate.
 
-All six suites passed on 2026-12-25 for candidate `e6c8435`: packaged lifecycle and offline runtime; a full virtual machine restart after which the service, manager and DNS returned without help; the install experience; 0.1.1 migration, enrollment, dashboard sessions, native update, rollback and cleanup; CoreDNS 1.15.0 on port 53 delegating to Raymond on port 1053; and the unit suites as root and as an ordinary account. A physical machine or Mac restart has not been tested.
+All six suites passed on 2026-12-25 for candidate `45de8f1` (tested as `e6c8435`, before a history rewrite that changed only author emails): packaged lifecycle and offline runtime; a full virtual machine restart after which the service, manager and DNS returned without help; the install experience; 0.1.1 migration, enrollment, dashboard sessions, native update, rollback and cleanup; CoreDNS 1.15.0 on port 53 delegating to Raymond on port 1053; and the unit suites as root and as an ordinary account. A physical machine or Mac restart has not been tested.
 
 ### Measured install and upgrade times
 
-Candidate `e6c8435`, single runs from local archives, without download or typing a password:
+Candidate `45de8f1`, single runs from local archives, without download or typing a password:
 
 | Step | Ubuntu 24.04/amd64, GitHub runner | Ubuntu 24.04/arm64, local virtual machine |
 | --- | --- | --- |
