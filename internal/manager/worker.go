@@ -1,10 +1,12 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/cbspire/raymond/internal/config"
 	"net"
 	"net/http"
 	"os"
@@ -149,12 +151,15 @@ func restoreTransaction(ctx context.Context, b *Backend, t *install.Transaction)
 				return e
 			}
 		}
-		if e = install.StartManagement(true); e != nil {
-			return e
-		}
 	}
 	if t.NewInstall {
 		return nil
+	}
+	// An update may already have started the new manager, with or without a CLI.
+	if !t.Enrollment && t.BinaryHash != t.NewBinaryHash {
+		if e := install.StartManagement(true); e != nil {
+			return e
+		}
 	}
 	return writeActive(t.Revision)
 }
@@ -231,6 +236,12 @@ func replace(ctx context.Context, b *Backend, j *control.Operations, op control.
 	if e = control.AtomicWrite(cfg, saved.Data, 0600); e != nil {
 		return nil, e
 	}
+	// Refuse conflicts while the running service is still untouched.
+	if b.RequireEnrollment {
+		if e = install.CheckActivation(cfg); e != nil {
+			return nil, e
+		}
+	}
 	executable := install.ManagedBinary()
 	var cli []byte
 	target := ""
@@ -289,8 +300,10 @@ func replace(ctx context.Context, b *Backend, j *control.Operations, op control.
 		if e != nil {
 			return nil, e
 		}
-		if _, e = b.Owner(ctx, OwnerRequest{Action: "cli-save", Path: b.Metadata.CLIPath, Revision: t.CLIHash, Data: next}); e != nil {
-			return nil, e
+		if t.CLIHash != "" {
+			if _, e = b.Owner(ctx, OwnerRequest{Action: "cli-save", Path: b.Metadata.CLIPath, Revision: t.CLIHash, Data: next}); e != nil {
+				return nil, e
+			}
 		}
 		if e = install.StartManagement(true); e != nil {
 			return nil, e
@@ -313,12 +326,20 @@ func replace(ctx context.Context, b *Backend, j *control.Operations, op control.
 	}()})
 }
 func health(ctx context.Context) error {
+	data, err := install.ReadManagedConfig()
+	if err != nil {
+		return err
+	}
+	c, err := config.Decode(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
 	client := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: time.Second}
 	defer client.CloseIdleConnections()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		var last error
-		for _, address := range []string{"127.0.0.42:80", "127.0.0.43:53"} {
+		for _, address := range []string{c.Proxy.Listen, c.DNS.Listen} {
 			c, e := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp4", address)
 			if e != nil {
 				last = e
@@ -327,8 +348,8 @@ func health(ctx context.Context) error {
 			c.Close()
 		}
 		if last == nil {
-			request, _ := http.NewRequestWithContext(ctx, http.MethodHead, "http://127.0.0.42/", nil)
-			request.Host = "raymond.test"
+			request, _ := http.NewRequestWithContext(ctx, http.MethodHead, "http://"+c.Proxy.Listen+"/", nil)
+			request.Host = strings.TrimPrefix(c.DashboardOrigin(), "http://")
 			response, e := client.Do(request)
 			if e != nil {
 				last = e
@@ -339,7 +360,7 @@ func health(ctx context.Context) error {
 		if last == nil {
 			q := new(mdns.Msg)
 			q.SetQuestion("raymond-health.invalid.", mdns.TypeA)
-			response, _, e := (&mdns.Client{Timeout: time.Second}).ExchangeContext(ctx, q, "127.0.0.43:53")
+			response, _, e := (&mdns.Client{Timeout: time.Second}).ExchangeContext(ctx, q, c.DNS.Listen)
 			if e == nil && response != nil {
 				return nil
 			}

@@ -18,6 +18,18 @@ import (
 
 type targetKey struct{}
 
+// untrustedHeader reports metadata only a trusted proxy may assert, plus Raymond's
+// management headers, which must never reach an app even when it shadows the
+// dashboard. CGI-style servers fold '-' and '_', so both spellings are equivalent.
+func untrustedHeader(name string) bool {
+	name = strings.ReplaceAll(strings.ToLower(name), "_", "-")
+	switch name {
+	case "forwarded", "x-real-ip", "x-raymond-csrf", strings.ToLower(control.SessionHeader):
+		return true
+	}
+	return strings.HasPrefix(name, "x-forwarded-")
+}
+
 func New(routes *router.Router) http.Handler {
 	client, _ := control.ProxyClient()
 	return newWithControl(routes, client)
@@ -29,10 +41,14 @@ func newWithControl(routes *router.Router, client *control.Client) http.Handler 
 		r.Out.URL.Scheme = "http"
 		r.Out.URL.Host = r.In.Context().Value(targetKey{}).(string)
 		r.Out.Host = r.In.Host
-		// Management headers must never reach an app, including one that shadows the dashboard.
-		r.Out.Header.Del(control.SessionHeader)
-		r.Out.Header.Del("X-Raymond-CSRF")
-		r.Out.Header.Del("Forwarded")
+		// Applications interpret their own queries. ReverseProxy would otherwise drop
+		// parameters that Go cannot parse, such as semicolon separators.
+		r.Out.URL.RawQuery = r.In.URL.RawQuery
+		for name := range r.Out.Header {
+			if untrustedHeader(name) {
+				delete(r.Out.Header, name)
+			}
+		}
 		r.SetXForwarded()
 		r.Out.Header.Set("X-Forwarded-Proto", "http")
 	}, ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
@@ -55,7 +71,7 @@ func newWithControl(routes *router.Router, client *control.Client) http.Handler 
 		}
 		target, ok := routes.Match(host)
 		if !ok {
-			if name, e := config.Normalize(host); e == nil && name == router.DashboardHost {
+			if name, e := config.Normalize(host); e == nil && name == routes.DashboardHost() {
 				serveManagement(w, r, client)
 				return
 			}

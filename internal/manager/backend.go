@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/cbspire/raymond/internal/config"
@@ -32,7 +33,12 @@ type Backend struct {
 	Active            func() (control.ConfigView, error)
 	Running           func() bool
 	Spawn             func(*control.Operations) error
+	Stamp             func() string
 	streams           chan struct{}
+
+	activeLock  sync.Mutex
+	activeStamp string
+	activeCache *config.Config
 }
 
 func NewBackend(m control.Metadata, version string) *Backend {
@@ -40,7 +46,7 @@ func NewBackend(m control.Metadata, version string) *Backend {
 		Owner: func(ctx context.Context, r OwnerRequest) (OwnerResult, error) {
 			return OwnerCall(ctx, install.ManagedBinary(), m, r)
 		},
-		Active: readActive, Running: install.ServiceRunning, Spawn: spawnWorker, streams: make(chan struct{}, 4)}
+		Active: readActive, Stamp: install.ActiveStamp, Running: install.ServiceRunning, Spawn: spawnWorker, streams: make(chan struct{}, 4)}
 }
 func configView(b []byte) (control.ConfigView, error) {
 	c, e := config.Decode(bytes.NewReader(b))
@@ -111,6 +117,25 @@ func writeActive(revision string) error {
 		return e
 	}
 	return control.AtomicJSON(filepath.Join(control.RootDir, "active.json"), activation{Revision: revision, Hash: canonical(v.Config)})
+}
+func (b *Backend) ActiveConfig() (config.Config, error) {
+	// Unauthenticated requests reach this. Verifying every installed file each time
+	// would let any local process make the privileged manager do unbounded work.
+	b.activeLock.Lock()
+	defer b.activeLock.Unlock()
+	stamp := ""
+	if b.Stamp != nil {
+		stamp = b.Stamp()
+		if b.activeCache != nil && stamp == b.activeStamp {
+			return *b.activeCache, nil
+		}
+	}
+	v, e := b.Active()
+	if e != nil {
+		return v.Config, e
+	}
+	b.activeStamp, b.activeCache = stamp, &v.Config
+	return v.Config, nil
 }
 func (b *Backend) State(ctx context.Context) (control.State, error) {
 	s := control.State{Enrolled: install.ManagementReady(), Version: b.Version, Platform: runtime.GOOS + "/" + runtime.GOARCH, ConfigPath: b.Metadata.ConfigPath}

@@ -137,7 +137,7 @@ func managementFiles() map[string][]byte {
 	if runtime.GOOS == "darwin" {
 		return map[string][]byte{"/Library/LaunchDaemons/dev.raymond.manager.plist": []byte(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>Label</key><string>dev.raymond.manager</string><key>ProgramArguments</key><array><string>` + binaryPath() + `</string><string>_manager</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>AbandonProcessGroup</key><true/><key>StandardOutPath</key><string>/var/log/raymond-manager.log</string><key>StandardErrorPath</key><string>/var/log/raymond-manager.log</string></dict></plist>
+<plist version="1.0"><dict><key>Label</key><string>dev.raymond.manager</string><key>ProgramArguments</key><array><string>` + binaryPath() + `</string><string>_manager</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>AbandonProcessGroup</key><true/><key>StandardOutPath</key><string>` + ManagerLogPath + `</string><key>StandardErrorPath</key><string>` + ManagerLogPath + `</string></dict></plist>
 `)}
 	}
 	return map[string][]byte{"/etc/systemd/system/raymond-manager.service": []byte(`[Unit]
@@ -224,18 +224,17 @@ func uninstallManagementLocked() error {
 			}
 		}
 	} else if probeNative("launchctl", "print", "system/dev.raymond.manager") == nil {
-		if e = native("launchctl", "bootout", "system/dev.raymond.manager"); e != nil {
+		if e = bootout("system/dev.raymond.manager"); e != nil {
 			return e
 		}
 	}
-	// A failed fresh enrollment has no proxy journal yet. Its retained transaction
+	// A failed enrollment or replacement may leave no proxy journal. Its transaction
 	// proves ownership of the bootstrap binary; never remove an unrelated executable.
 	if _, err := os.Stat(statePath); os.IsNotExist(err) {
-		if transaction, err := LoadTransaction(); err == nil && transaction.NewInstall {
+		if transaction, err := LoadTransaction(); err == nil {
 			binary, err := readProtected(binaryPath(), 256<<20)
 			if err == nil {
-				hash := digest(binary)
-				if hash != transaction.NewBinaryHash && hash != transaction.BinaryHash {
+				if !transaction.ProvesBinary(digest(binary)) {
 					return fmt.Errorf("bootstrap executable changed; refusing cleanup")
 				}
 				if err = os.Remove(binaryPath()); err != nil {

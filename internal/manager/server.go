@@ -113,7 +113,10 @@ func Run(ctx context.Context, version string) error {
 			cancel()
 			return e
 		case <-ticker.C:
-			if e = backend.recoverWorker(); e != nil {
+			if e = backend.recoverWorker(); errors.Is(e, syscall.EMFILE) || errors.Is(e, syscall.ENFILE) {
+				// Connections from other local accounts can exhaust descriptors briefly.
+				fmt.Fprintln(os.Stderr, "management recovery postponed:", e)
+			} else if e != nil {
 				return errors.Join(e, server.Close())
 			}
 		}

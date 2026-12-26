@@ -26,10 +26,18 @@ case "$dir" in /*) ;; *) fail 'Install directory must be absolute.';; esac
 case "$dir" in /|*$'\n'*) fail 'Unsafe install directory.';; esac
 # Canonicalize the directory, then refuse directory/symlink destinations instead
 # of letting mv put a downloaded executable inside an unrelated directory.
-mkdir -p "$dir"
+# Setup refuses group-writable directories, which a 0002 umask would create.
+(umask 022 && mkdir -p "$dir")
 dir=$(cd "$dir" && pwd -P)
 [ "$dir" != / ] || fail 'Refusing to install into the filesystem root.'
 [ ! -d "$dir/raymond" ] && [ ! -L "$dir/raymond" ] || fail 'Destination raymond is a directory or symbolic link; resolve it explicitly first.'
+# Homebrew owns its own copy. Two managers would leave two diverging commands.
+existing=$(command -v raymond 2>/dev/null || true)
+if [ "$binary_only" = 0 ] && [ -L "$existing" ] && [ -d "${existing%/bin/raymond}/Cellar/raymond" ]; then
+  fail "Homebrew already manages $existing. Run: brew upgrade raymond && raymond setup"
+fi
+previous=''
+if [ -f "$dir/raymond" ]; then previous=$("$dir/raymond" version 2>/dev/null || true); fi
 archive_dir=${RAYMOND_ARCHIVE_DIR:-}
 if [ -n "$archive_dir" ]; then
   case "$archive_dir" in /*) ;; *) fail 'RAYMOND_ARCHIVE_DIR must be absolute.';; esac
@@ -48,6 +56,9 @@ fi
 [[ "$version" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] || fail 'Expected an immutable version such as 0.1.0 or 0.1.0-rc.1.'
 archive="raymond_${version#v}_${os}_${arch}.tar.gz"
 base="https://github.com/$repo/releases/download/$version"
+fetch() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --retry 3 -fsSL "$1" -o "$2" || fail "Could not download $1"; }
+[ -z "$previous" ] || printf 'Found %s in %s.\n' "$previous" "$dir"
+printf 'Installing Raymond %s for %s/%s…\n' "${version#v}" "$os" "$arch"
 tmp=$(mktemp -d)
 stage=''
 backup=''
@@ -63,8 +74,8 @@ if [ -n "$archive_dir" ]; then
   cp "$archive_dir/$archive" "$tmp/$archive"
   cp "$archive_dir/checksums.txt" "$tmp/checksums.txt"
 else
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$base/$archive" -o "$tmp/$archive"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$base/checksums.txt" -o "$tmp/checksums.txt"
+  fetch "$base/$archive" "$tmp/$archive"
+  fetch "$base/checksums.txt" "$tmp/checksums.txt"
 fi
 expected=$(awk -v name="$archive" '$2 == name {print $1}' "$tmp/checksums.txt")
 [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || fail 'Missing or ambiguous archive checksum.'
@@ -93,7 +104,7 @@ if [ -f "$dir/raymond" ]; then
 fi
 mv -f "$stage" "$dir/raymond"
 stage=''
-printf '%s\nInstalled %s/raymond.\n' "$binary_version" "$dir"
+printf 'Checksum verified. Installed %s in %s.\n' "$binary_version" "$dir"
 if [ "$binary_only" = 1 ]; then exit 0; fi
 if ! "$dir/raymond" setup; then
   if [ -n "$backup" ]; then mv -f "$backup" "$dir/raymond"; backup=''; fi
@@ -114,4 +125,7 @@ case ":$PATH:" in
     printf 'Open a new terminal to use raymond, or run: %s\n' "$path_line"
     ;;
 esac
-printf '%s\n' 'Ready: http://raymond.test' 'Upgrade later with: raymond upgrade'
+if [ -n "$existing" ] && [ "$existing" != "$dir/raymond" ]; then
+  printf 'Note: %s comes first on your PATH and is a different copy.\n' "$existing"
+fi
+printf 'Done in %ss. Open the dashboard: raymond dashboard. Upgrade later: raymond upgrade\n' "$SECONDS"

@@ -16,6 +16,9 @@ func TestLogProjectionRemovesSecrets(t *testing.T) {
 		if entry == nil || entry["path"] != "/safe" {
 			t.Fatal("missing access event", line, entry)
 		}
+		if strings.Contains(line, "bytes=12") && entry["bytes"] != float64(12) {
+			t.Fatal("response size missing from access event", entry)
+		}
 		b, e := json.Marshal(entry)
 		if e != nil || strings.Contains(string(b), "private") {
 			t.Fatal("leaked log data", string(b), e)

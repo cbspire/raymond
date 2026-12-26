@@ -36,7 +36,13 @@ func Decode(w http.ResponseWriter, r *http.Request, v any) error {
 	}
 	return nil
 }
+
+// maxBrowserRequests bounds requests that carry only the proxy credential, which
+// any local process can use through the dashboard host.
+const maxBrowserRequests = 32
+
 func Handler(b Backend, a *Auth, owner, proxy string) http.Handler {
+	browser := make(chan struct{}, maxBrowserRequests)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -52,11 +58,26 @@ func Handler(b Backend, a *Auth, owner, proxy string) http.Handler {
 			return
 		}
 		if !isOwner {
-			if r.Host != "raymond.test" && r.Host != "raymond.test:80" {
+			select {
+			case browser <- struct{}{}:
+				defer func() { <-browser }()
+			default:
+				Failure(w, &Error{503, "too many dashboard requests; retry shortly"})
+				return
+			}
+			active, err := b.ActiveConfig()
+			if err != nil {
+				Failure(w, &Error{503, "active dashboard configuration unavailable"})
+				return
+			}
+			origin := active.DashboardOrigin()
+			authority := strings.TrimPrefix(origin, "http://")
+			validHost := r.Host == authority || (authority == active.DashboardHost() && r.Host == authority+":80")
+			if !validHost {
 				Failure(w, &Error{403, "invalid dashboard host"})
 				return
 			}
-			if origin := r.Header.Get("Origin"); origin != "" && origin != Origin {
+			if supplied := r.Header.Get("Origin"); supplied != "" && supplied != origin {
 				Failure(w, &Error{403, "cross-origin request rejected"})
 				return
 			}
@@ -64,7 +85,7 @@ func Handler(b Backend, a *Auth, owner, proxy string) http.Handler {
 				Failure(w, &Error{403, "cross-site request rejected"})
 				return
 			}
-			if r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("Origin") != Origin {
+			if r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("Origin") != origin {
 				Failure(w, &Error{403, "dashboard origin required"})
 				return
 			}
@@ -123,6 +144,19 @@ func Handler(b Backend, a *Auth, owner, proxy string) http.Handler {
 		switch {
 		case r.URL.Path == Prefix+"session" && r.Method == "GET":
 			JSON(w, 200, map[string]string{"csrf": csrf})
+		case r.URL.Path == Prefix+"session" && r.Method == "DELETE":
+			// A browser ends only its own session; the enrolled owner ends all of them.
+			var e error
+			if isOwner {
+				e = a.RevokeAll()
+			} else {
+				e = a.Revoke(r.Header.Get(SessionHeader))
+			}
+			if e != nil {
+				Failure(w, &Error{500, "could not revoke dashboard access"})
+				return
+			}
+			JSON(w, 200, map[string]bool{"revoked": true})
 		case r.URL.Path == Prefix+"state" && r.Method == "GET":
 			s, e := b.State(r.Context())
 			if e != nil {
@@ -144,6 +178,14 @@ func Handler(b Backend, a *Auth, owner, proxy string) http.Handler {
 			if e != nil {
 				Failure(w, e)
 				return
+			}
+			// While Raymond is stopped, another local account could listen on every
+			// address and receive the session of a tab that stayed open.
+			if in.Action == "stop" {
+				if e = a.RevokeAll(); e != nil {
+					Failure(w, &Error{500, "stopping, but could not revoke dashboard access"})
+					return
+				}
 			}
 			JSON(w, http.StatusAccepted, op)
 		case strings.HasPrefix(r.URL.Path, Prefix+"operations/") && r.Method == "GET":

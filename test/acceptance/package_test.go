@@ -101,7 +101,9 @@ func candidate(t *testing.T) string {
 		return must(t, nativePath("sudo"), invocation...)
 	}
 	userCommand("install")
-	if got := strings.TrimSpace(string(userCommand("config", "path"))); got != userConfig {
+	// sudo may add hostname warnings to stderr; the path is the last output line.
+	lines := strings.Split(strings.TrimSpace(string(userCommand("config", "path"))), "\n")
+	if got := lines[len(lines)-1]; got != userConfig {
 		t.Fatalf("wrong user config path: %s", got)
 	}
 	userCommand("config", "validate")

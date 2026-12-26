@@ -1,5 +1,5 @@
 GO ?= go
-GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.0
+GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 .PHONY: fmt lint test test-race build integration snapshot check
 fmt:
 	gofmt -w cmd internal test

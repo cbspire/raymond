@@ -26,7 +26,7 @@ func checkWildcard(address string) error {
 		}
 	}
 	if wildcardOutput(b) {
-		return fmt.Errorf("wildcard TCP listener conflicts with %s; leave the other service running and reconfigure it explicitly", address)
+		return fmt.Errorf("%w with %s; another app, often Docker Desktop, listens on every address. Leave it running and either change its port or set proxy.allow_wildcard_coexistence: true for an HTTP conflict", ErrWildcardConflict, address)
 	}
 	return nil
 }

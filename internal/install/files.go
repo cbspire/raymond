@@ -49,7 +49,7 @@ func SafePath(path string) error {
 			}
 		}
 		if st.Mode()&os.ModeSymlink != 0 || (st.Mode().Perm()&0022 != 0 && st.Mode()&os.ModeSticky == 0) {
-			return fmt.Errorf("unsafe symlink or writable path %s", p)
+			return fmt.Errorf("unsafe path %s: symbolic links and group- or world-writable paths are refused", p)
 		}
 	}
 	return nil

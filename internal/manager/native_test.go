@@ -255,7 +255,22 @@ func TestNativeManagedLifecycle(t *testing.T) {
 	defer os.RemoveAll(download)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	old, e := release.NewClient().Download(ctx, "0.1.1", runtime.GOOS, runtime.GOARCH, download)
+	baseline := release.NewClient()
+	// Offline guests supply the published archives; the same verified path reads them.
+	if dir := os.Getenv("RAYMOND_BASELINE_DIR"); dir != "" {
+		baseline.HTTP.Transport = nativeTransport(func(r *http.Request) (*http.Response, error) {
+			name, ok := strings.CutPrefix(r.URL.String(), release.Repo+"/releases/download/0.1.1/")
+			if !ok || strings.Contains(name, "/") {
+				return nil, fmt.Errorf("unexpected baseline request")
+			}
+			f, e := os.Open(filepath.Join(dir, name))
+			if e != nil {
+				return nil, e
+			}
+			return &http.Response{StatusCode: 200, Body: f, Request: r}, nil
+		})
+	}
+	old, e := baseline.Download(ctx, "0.1.1", runtime.GOOS, runtime.GOARCH, download)
 	if e != nil {
 		t.Fatal("download immutable migration baseline", e)
 	}
@@ -407,6 +422,7 @@ func TestNativeManagedLifecycle(t *testing.T) {
 				return realOwner(ctx, r)
 			}
 		}
+		began := time.Now()
 		operation, e := j.Enqueue(control.Request{Action: "update", Version: version})
 		if e != nil {
 			t.Fatal(e)
@@ -422,6 +438,7 @@ func TestNativeManagedLifecycle(t *testing.T) {
 		if failCLI {
 			expected = "failed"
 		}
+		t.Logf("TIMING upgrade to %s (%s): %.1fs", version, result.Status, time.Since(began).Seconds())
 		if result.Status != expected {
 			t.Fatalf("native update status %s: %s", result.Status, result.Error)
 		}
@@ -434,8 +451,9 @@ func TestNativeManagedLifecycle(t *testing.T) {
 		t.Fatal("owner CLI was not updated")
 	}
 	runUpdate("0.1.3", os.Getenv("RAYMOND_NEXT_BINARY"), true)
-	if state().Version != "0.1.2" {
-		t.Fatal("failed upgrade did not restore manager")
+	// Rollback restarts the manager last, so its socket may take a moment to return.
+	if e := waitVersion(ctx, metadata, "0.1.2"); e != nil {
+		t.Fatal("failed upgrade did not restore manager", e)
 	}
 	if out := ownerCommand(t, owner, cli, "version"); !strings.Contains(string(out), "raymond 0.1.2 (") {
 		t.Fatal("failed upgrade did not restore owner CLI")
@@ -486,6 +504,15 @@ func TestNativeManagedLifecycle(t *testing.T) {
 	if e = install.ApplyManaged(transaction, protectedConfig, next); e != nil {
 		t.Fatal(e)
 	}
+	// Another app may start listening on every address while a change is applied.
+	// macOS lets any account do that on port 80; recovery must still succeed.
+	var wildcard net.Listener
+	if runtime.GOOS == "darwin" {
+		if wildcard, e = net.Listen("tcp4", "0.0.0.0:80"); e != nil {
+			t.Fatal(e)
+		}
+		defer wildcard.Close()
+	}
 	j.Close()
 	unlock()
 	if recovered := nativeWaitOperation(t, socketClient, interrupted.ID); recovered.Status != "failed" {
@@ -493,6 +520,32 @@ func TestNativeManagedLifecycle(t *testing.T) {
 	}
 	if state().Version != "0.1.2" {
 		t.Fatal("orphan recovery did not restore manager")
+	}
+	if wildcard != nil {
+		servicePID := func() string {
+			out := string(nativeCommand(t, "/bin/launchctl", "print", "system/dev.raymond"))
+			_, rest, _ := strings.Cut(out, "\tpid = ")
+			pid, _, _ := strings.Cut(rest, "\n")
+			return pid
+		}
+		var untouched string
+		nativeEventually(t, "restored service", func() error {
+			if untouched = servicePID(); untouched == "" {
+				return fmt.Errorf("no process")
+			}
+			return nil
+		})
+		// A conflicting change is refused before the running service is touched.
+		if e = socketClient.Call(ctx, "POST", control.Prefix+"operations", control.Request{Action: "retry"}, &op); e != nil {
+			t.Fatal(e)
+		}
+		if done := nativeWaitOperation(t, socketClient, op.ID); done.Status != "failed" || !strings.Contains(done.Error, "wildcard") {
+			t.Fatalf("wildcard conflict: %s %s", done.Status, done.Error)
+		}
+		if got := servicePID(); got != untouched {
+			t.Fatalf("refused change restarted the service: %s to %s", untouched, got)
+		}
+		wildcard.Close()
 	}
 	// Browser sessions survive replacement and rollback, while unauthenticated and
 	// cross-origin mutations remain rejected by the real installed proxy.
@@ -559,6 +612,21 @@ func TestNativeManagedLifecycle(t *testing.T) {
 	output := ownerCommand(t, owner, cli, "logs", "--no-follow", "--lines", "100")
 	if !strings.Contains(string(output), `"host":"studio.test"`) || strings.Contains(string(output), "native-private") {
 		t.Fatal("native log projection failed")
+	}
+	// An owner who deleted the enrolled CLI, for example after moving to Homebrew,
+	// can still update the service. The missing file is neither required nor created.
+	if e = os.Rename(cli, cli+".moved"); e != nil {
+		t.Fatal(e)
+	}
+	runUpdate("0.1.3", os.Getenv("RAYMOND_NEXT_BINARY"), false)
+	if state().Version != "0.1.3" {
+		t.Fatal("service was not updated without its enrolled CLI")
+	}
+	if _, e = os.Lstat(cli); !os.IsNotExist(e) {
+		t.Fatal("update recreated a CLI its owner deleted")
+	}
+	if e = os.Rename(cli+".moved", cli); e != nil {
+		t.Fatal(e)
 	}
 	nativeCommand(t, cli, "uninstall")
 	if _, e = os.Stat(filepath.Join(credentialDir, "control.json")); !os.IsNotExist(e) {

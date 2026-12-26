@@ -24,7 +24,7 @@ func TestShutdownCancelsActiveBackendRequests(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- server.Run(ctx, cfg) }()
+	go func() { done <- server.Run(ctx, cfg, nil) }()
 	client := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: 5 * time.Second}
 	defer client.CloseIdleConnections()
 	requestDone := make(chan struct{})

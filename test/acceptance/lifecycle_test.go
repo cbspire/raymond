@@ -25,8 +25,54 @@ import (
 	"time"
 
 	"github.com/cbspire/raymond/internal/config"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
+
+// Hosted runners can own a search domain such as ec2.internal. Raymond correctly
+// refuses to overlap it, so the second fixture zone must not be a bare "internal".
+const secondZone = "raymond-acceptance.internal"
+
+// The daemon has already dropped root, so this proves rotation needs no privilege.
+func checkLogRotation(t *testing.T, c *http.Client) {
+	t.Helper()
+	const path = "/var/log/raymond.log"
+	f, e := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, e = f.WriteString(strings.Repeat("rotation filler line\n", (11<<20)/21))
+	f.Close()
+	if e != nil {
+		t.Fatal(e)
+	}
+	eventually(t, "log rotation", func() error {
+		if e := fetch(c, "first.install0.web.test", 0); e != nil {
+			return e
+		}
+		active, e := os.Stat(path)
+		if e != nil {
+			return e
+		}
+		backup, e := os.Lstat(path + ".1")
+		if e != nil {
+			return e
+		}
+		if active.Size() > 1<<20 || backup.Size() == 0 || backup.Size() > 10<<20 || backup.Mode() != 0640 {
+			return fmt.Errorf("active %d, backup %d %v", active.Size(), backup.Size(), backup.Mode())
+		}
+		return nil
+	})
+	eventually(t, "logging after rotation", func() error {
+		if e := fetch(c, "first.install0.web.test", 0); e != nil {
+			return e
+		}
+		b, e := os.ReadFile(path)
+		if e != nil || !strings.Contains(string(b), "host=first.install0.web.test") {
+			return fmt.Errorf("no request after rotation: %v", e)
+		}
+		return nil
+	})
+}
 
 func command(name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -319,11 +365,11 @@ func TestInstalledLifecycle(t *testing.T) {
 		}
 	})
 	configPath := filepath.Join(dir, "source.yaml")
-	c := config.Config{Version: 1, DNS: config.DNS{Zones: []string{"test", "internal"}}}
+	c := config.Config{Version: 1, DNS: config.DNS{Zones: []string{"test", secondZone}}}
 	for i := 0; i < 10; i++ {
 		zone := "test"
 		if i >= 5 {
-			zone = "internal"
+			zone = secondZone
 		}
 		c.Routes = append(c.Routes, config.Route{Domain: fmt.Sprintf("install%d.web.%s", i, zone), Target: fmt.Sprintf("127.0.0.1:%d", 9001+i%2)})
 	}
@@ -526,11 +572,16 @@ func TestInstalledLifecycle(t *testing.T) {
 	assertLoopbackListeners(t, old)
 	rss := must(t, nativePath("ps"), "-o", "rss=", "-p", strconv.Itoa(old))
 	t.Logf("daemon RSS KiB: %s", strings.TrimSpace(string(rss)))
-	if runtime.GOOS == "linux" {
-		user := strings.TrimSpace(string(must(t, nativePath("ps"), "-o", "user=", "-p", strconv.Itoa(old))))
-		if user == "root" {
-			t.Fatal("Linux service unexpectedly runs as root")
+	if user := strings.TrimSpace(string(must(t, nativePath("ps"), "-o", "user=", "-p", strconv.Itoa(old)))); user == "root" || user == "" {
+		t.Fatalf("proxy service must not keep root after binding: %q", user)
+	}
+	if runtime.GOOS == "darwin" {
+		if st, e := os.Stat("/var/log/raymond.log"); e != nil || st.Mode().Perm() != 0640 {
+			t.Fatalf("service log must be private to administrators: %v %v", st, e)
 		}
+		checkLogRotation(t, httpClient)
+	}
+	if runtime.GOOS == "linux" {
 		caps := strings.TrimSpace(string(must(t, nativePath("systemctl"), "show", "--property=CapabilityBoundingSet", "--value", "raymond.service")))
 		if caps != "cap_net_bind_service" {
 			t.Fatalf("excess Linux service capabilities: %s", caps)
@@ -568,8 +619,8 @@ func TestInstalledLifecycle(t *testing.T) {
 		}
 	}()
 
-	// Reconfigure a running service, then force a valid-but-unsupported listener
-	// configuration through setup and verify restoration of the previous service.
+	// Reconfigure a running service, then prove that an unsupported listener
+	// configuration is refused without interrupting it.
 	must(t, binary, "setup", "--config", configPath)
 	eventually(t, "setup update", func() error { return fetch(httpClient, "setup.install0.web.test", 0) })
 	changed := c
@@ -580,10 +631,40 @@ func TestInstalledLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, invalidSetup, encoded, 0644)
-	if out, err := command(binary, "setup", "--config", invalidSetup); err == nil || !strings.Contains(string(out), "previous service restored") {
-		t.Fatalf("setup rollback: %v %s", err, out)
+	beforeRefusal, e := pid()
+	if e != nil {
+		t.Fatal(e)
 	}
-	eventually(t, "setup rollback", func() error { return fetch(httpClient, "rollback.install0.web.test", 0) })
+	if out, err := command(binary, "setup", "--config", invalidSetup); err == nil || strings.Contains(string(out), "previous service restored") {
+		t.Fatalf("setup refusal: %v %s", err, out)
+	}
+	if n, e := pid(); e != nil || n != beforeRefusal {
+		t.Fatalf("refused setup interrupted the service: %d to %d %v", beforeRefusal, n, e)
+	}
+	// An unowned resolver file is found only while applying, after the old service
+	// is gone, so this exercises the complete rollback.
+	if runtime.GOOS == "darwin" {
+		const foreign = "/etc/resolver/raymond-rollback.test"
+		if _, e = os.Lstat(foreign); !os.IsNotExist(e) {
+			t.Fatal("refusing existing", foreign)
+		}
+		write(t, foreign, []byte("# unrelated\n"), 0644)
+		conflicting := c
+		conflicting.DNS.Zones = append(append([]string(nil), c.DNS.Zones...), "raymond-rollback.test")
+		if encoded, err = yaml.Marshal(conflicting); err != nil {
+			t.Fatal(err)
+		}
+		write(t, invalidSetup, encoded, 0644)
+		out, err := command(binary, "setup", "--config", invalidSetup)
+		kept, readError := os.ReadFile(foreign)
+		if e = os.Remove(foreign); e != nil {
+			t.Fatal(e)
+		}
+		if err == nil || !strings.Contains(string(out), "previous service restored") || readError != nil || string(kept) != "# unrelated\n" {
+			t.Fatalf("setup rollback: %v %s %q %v", err, out, kept, readError)
+		}
+		eventually(t, "setup rollback", func() error { return fetch(httpClient, "rollback.install0.web.test", 0) })
+	}
 	must(t, binary, "stop")
 	if runtime.GOOS == "darwin" {
 		for _, ip := range []string{"127.0.0.42", "127.0.0.43"} {
@@ -611,7 +692,7 @@ func TestInstalledLifecycle(t *testing.T) {
 		}
 	}
 	if runtime.GOOS == "darwin" {
-		for _, path := range []string{"/etc/resolver/test", "/etc/resolver/internal", "/Library/LaunchDaemons/dev.raymond.plist", "/Library/PrivilegedHelperTools/dev.raymond"} {
+		for _, path := range []string{"/etc/resolver/test", "/etc/resolver/" + secondZone, "/Library/LaunchDaemons/dev.raymond.plist", "/Library/PrivilegedHelperTools/dev.raymond"} {
 			if _, e = os.Lstat(path); !os.IsNotExist(e) {
 				t.Error("owned resource remains:", path)
 			}

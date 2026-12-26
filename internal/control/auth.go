@@ -28,6 +28,8 @@ type Auth struct {
 	data authData
 }
 
+const maxSessions = 64
+
 func hash(s string) string { b := sha256.Sum256([]byte(s)); return hex.EncodeToString(b[:]) }
 func Equal(a, b string) bool {
 	return len(a) > 0 && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
@@ -131,8 +133,16 @@ func (a *Auth) Exchange(token string) (string, string, error) {
 		return "", "", fmt.Errorf("launch link expired; run raymond dashboard again")
 	}
 	delete(a.data.Launches, key)
-	if len(a.data.Sessions) >= 64 {
-		return "", "", fmt.Errorf("too many dashboard sessions")
+	// Each launch opens a tab session. Retire the oldest at the bound; refusing new
+	// ones would lock the owner out until a session expires.
+	for len(a.data.Sessions) >= maxSessions {
+		oldest := ""
+		for k, v := range a.data.Sessions {
+			if oldest == "" || v.Expires.Before(a.data.Sessions[oldest].Expires) {
+				oldest = k
+			}
+		}
+		delete(a.data.Sessions, oldest)
 	}
 	token, csrf := rand.Text(), rand.Text()
 	a.data.Sessions[hash(token)] = session{csrf, time.Now().Add(30 * 24 * time.Hour)}
@@ -143,4 +153,21 @@ func (a *Auth) Session(token string) (string, bool) {
 	defer a.mu.Unlock()
 	s, ok := a.data.Sessions[hash(token)]
 	return s.CSRF, ok && time.Now().Before(s.Expires)
+}
+
+// Revoke ends one browser session.
+func (a *Auth) Revoke(token string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.data.Sessions, hash(token))
+	return AtomicJSON(a.path, a.data)
+}
+
+// RevokeAll ends every browser session and pending launch.
+func (a *Auth) RevokeAll() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.data.Sessions = map[string]session{}
+	a.data.Launches = map[string]time.Time{}
+	return AtomicJSON(a.path, a.data)
 }

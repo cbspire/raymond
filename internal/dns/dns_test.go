@@ -4,6 +4,7 @@ import (
 	"github.com/cbspire/raymond/internal/config"
 	mdns "github.com/miekg/dns"
 	"net"
+	"strings"
 	"testing"
 )
 
@@ -91,7 +92,7 @@ func TestWildcardDNS(t *testing.T) {
 	if e := c.Validate(); e != nil {
 		t.Fatal(e)
 	}
-	for host, want := range map[string]int{"one.apps.test.": 0, "deep.one.apps.test.": 0, "apps.test.": mdns.RcodeNameError, "evilapps.test.": mdns.RcodeNameError, "one.apps.test.evil.": mdns.RcodeRefused} {
+	for host, want := range map[string]int{"one.apps.test.": 0, "deep.one.apps.test.": 0, "evilapps.test.": mdns.RcodeNameError, "one.apps.test.evil.": mdns.RcodeRefused} {
 		q := new(mdns.Msg)
 		q.SetQuestion(host, mdns.TypeA)
 		w := &writer{}
@@ -101,6 +102,54 @@ func TestWildcardDNS(t *testing.T) {
 		}
 		if want == 0 && len(w.msg.Answer) != 1 {
 			t.Fatal(w.msg)
+		}
+	}
+}
+
+func TestConfiguredDashboardDNS(t *testing.T) {
+	c, err := config.Decode(strings.NewReader("version: 1\nmain_domain: raymond.internal\ndns:\n  zones: [internal, test]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string]int{"raymond.internal.": 0, "RAYMOND.INTERNAL.": 0, "raymond.test.": mdns.RcodeNameError, "child.raymond.internal.": mdns.RcodeNameError} {
+		q := new(mdns.Msg)
+		q.SetQuestion(host, mdns.TypeA)
+		w := &writer{}
+		New(c).ServeDNS(w, q)
+		if w.msg.Rcode != want || (want == 0 && len(w.msg.Answer) != 1) {
+			t.Fatalf("%s: %s", host, w.msg)
+		}
+	}
+}
+
+// NXDOMAIN also denies every descendant (RFC 8020), so zone roots and parents of
+// configured names must answer without data instead.
+func TestExistingNamesWithoutAddresses(t *testing.T) {
+	c := config.Config{Version: 1, DNS: config.DNS{Zones: []string{"test", "internal"}}, Routes: []config.Route{{Domain: "*.apps.eu.test", Target: "127.0.0.1:9001"}}}
+	if e := c.Validate(); e != nil {
+		t.Fatal(e)
+	}
+	for _, tc := range []struct {
+		host          string
+		typ           uint16
+		rcode, answer int
+	}{
+		{"test.", mdns.TypeA, 0, 0},
+		{"test.", mdns.TypeSOA, 0, 1},
+		{"internal.", mdns.TypeA, 0, 0},
+		{"eu.test.", mdns.TypeA, 0, 0},
+		{"apps.eu.test.", mdns.TypeA, 0, 0},
+		{"apps.eu.test.", mdns.TypeAAAA, 0, 0},
+		{"us.test.", mdns.TypeA, mdns.RcodeNameError, 0},
+		{"pps.eu.test.", mdns.TypeA, mdns.RcodeNameError, 0},
+		{"raymond.internal.", mdns.TypeA, mdns.RcodeNameError, 0},
+	} {
+		q := new(mdns.Msg)
+		q.SetQuestion(tc.host, tc.typ)
+		w := &writer{}
+		New(c).ServeDNS(w, q)
+		if w.msg.Rcode != tc.rcode || len(w.msg.Answer) != tc.answer || (tc.answer == 0 && len(w.msg.Ns) != 1) {
+			t.Errorf("%s %s: %s", tc.host, mdns.TypeToString[tc.typ], w.msg)
 		}
 	}
 }

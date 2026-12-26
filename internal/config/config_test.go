@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 func TestDecode(t *testing.T) {
@@ -161,6 +161,24 @@ func TestWildcardRouteValidation(t *testing.T) {
 	for _, domain := range []string{"*", "a.*.test", "**.test", "*.outside.example", "*..test"} {
 		if _, e := Decode(strings.NewReader("version: 1\ndns:\n  zones: [test]\nroutes:\n  - domain: '" + domain + "'\n    target: 127.0.0.1:9001\n")); e == nil {
 			t.Fatal("accepted", domain)
+		}
+	}
+}
+
+func TestMainDomainValidation(t *testing.T) {
+	for _, host := range []string{"raymond.internal", "RAYMOND.INTERNAL."} {
+		c, err := Decode(strings.NewReader("version: 1\nmain_domain: " + host + "\ndns:\n  zones: [internal]\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := yaml.Marshal(c)
+		if err != nil || !strings.Contains(string(encoded), "main_domain: raymond.internal") {
+			t.Fatalf("not normalized: %s, %v", encoded, err)
+		}
+	}
+	for _, host := range []string{".internal", "*.internal", "http://raymond.internal", "raymond.test", "raymond.internal:8080", "raymond.local"} {
+		if _, err := Decode(strings.NewReader("version: 1\nmain_domain: '" + host + "'\ndns:\n  zones: [internal]\n")); err == nil {
+			t.Fatalf("accepted main domain %q", host)
 		}
 	}
 }

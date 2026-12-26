@@ -1,5 +1,16 @@
 # Troubleshooting
 
+| Message or symptom | What to do |
+| --- | --- |
+| `wildcard TCP listener conflicts` | Another app, often Docker Desktop, listens on every address. See [Docker Desktop on macOS](#docker-desktop-on-macos). |
+| `DNS zone … overlaps existing scope` | Another resolver, often a VPN, owns that domain. Choose a different zone in `~/.raymond/raymond.yaml`. |
+| `existing systemd-resolved stub resolv.conf` | This Linux system uses another resolver. Raymond does not change it; see [Linux requirements](linux.md). |
+| `symbolic links and group- or world-writable paths are refused` | See [Setup refuses a group-writable path](#setup-refuses-a-group-writable-path). |
+| `this raymond is managed by Homebrew` | Run `brew upgrade raymond`, then `raymond setup`. |
+| The dashboard asks to be opened with `raymond dashboard` | The session ended, for example after `raymond stop`. Run `raymond dashboard`. |
+| A route returns 404 or 502 | 404: no route matches. 502: your app is not listening on the configured port. |
+| Setup was interrupted | Run `raymond setup` again. If it still fails, run `raymond uninstall` first; your configuration is kept. |
+
 Run `raymond config validate --file path` first. Use `raymond serve --config path` with high ports and dedicated loopback IPs for foreground debugging. Example: DNS `127.0.0.43:1053`, proxy `127.0.0.42:8080`. Query DNS directly and request HTTP with the intended Host. Installed integration uses ports 53/80 only.
 
 `raymond doctor --config path` probes TCP/UDP binds without killing services. Permission errors require an explicit administrator invocation for privileged ports. A wildcard :80 listener conflicts; localhost:80 can coexist. A running Raymond itself occupies these ports, so stop it before bind diagnostics. Bind success does not prove OS split DNS: check native OS resolution after start (`dscacheutil -q host -a name tenant.app.test` on macOS, `getent ahostsv4 tenant.app.test` on Linux).
@@ -37,3 +48,11 @@ A missing-service check before the first launchd bootstrap is expected; it is no
 Use `raymond logs` for the last 50 service log lines followed by new requests. Use `raymond logs --lines 100` for more history or `raymond logs --no-follow` to return immediately. Ctrl+C stops log following. macOS follows the fixed service log file across rotation, and Linux uses a journal filter for Raymond's unit. Foreground `serve` writes the same access records directly to stderr.
 
 An empty file with the older installed daemon does not mean requests are failing: the old implementation emitted no access events. After rebuilding, uninstall/install/start to deploy the new daemon; a restart alone does not replace the protected executable. HTTP request records contain method, host, escaped path, final status, bytes and duration. Query strings, authentication headers, cookies and payloads are excluded. Long-lived streams and WebSocket requests appear when they complete.
+
+## Setup refuses a group-writable path
+
+Setup rejects an executable or configuration whose parent directories can be changed by other accounts. Ubuntu's default umask creates such directories. If the path is yours, for example `~/.local/bin`, remove the group write permission and run `raymond setup` again:
+
+```sh
+chmod g-w ~/.local ~/.local/bin
+```

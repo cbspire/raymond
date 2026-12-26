@@ -14,7 +14,9 @@ import (
 const RootDir = "/var/lib/raymond/management"
 const SocketPath = SocketDir + "/control.sock"
 const Prefix = "/api/v1/"
-const Origin = "http://raymond.test"
+
+// Origin is the legacy default; browser validation uses the active config.
+const Origin = "http://" + config.DefaultMainDomain
 const SessionHeader = "X-Raymond-Session"
 
 type Metadata struct {
@@ -60,6 +62,9 @@ type Operation struct {
 	Request Request         `json:"-"`
 }
 type Backend interface {
+	// ActiveConfig is the cheap view used to check Host and Origin before a browser
+	// request is authenticated. It must not start helpers or read owner files.
+	ActiveConfig() (config.Config, error)
 	State(context.Context) (State, error)
 	Submit(context.Context, Request) (Operation, error)
 	GetOperation(string) (Operation, error)

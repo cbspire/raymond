@@ -7,8 +7,16 @@ export function sessionHeaders(): Record<string, string> {
   return token ? { "X-Raymond-Session": token } : {};
 }
 
+export function hasSession(): boolean {
+  return sessionStorage.getItem(sessionKey) !== null;
+}
+
 export function rememberSession(token: string) {
   sessionStorage.setItem(sessionKey, token);
+}
+
+export function forgetSession() {
+  sessionStorage.removeItem(sessionKey);
 }
 
 export async function api<T>(
@@ -16,17 +24,17 @@ export async function api<T>(
   body?: unknown,
   csrf = "",
   signal?: AbortSignal,
+  method = body ? "POST" : "GET",
 ): Promise<T> {
   const response = await fetch("/api/v1/" + path, {
-    method: body ? "POST" : "GET",
+    method,
     credentials: "omit",
     redirect: "error",
     cache: "no-store",
     headers: {
       ...sessionHeaders(),
-      ...(body
-        ? { "Content-Type": "application/json", "X-Raymond-CSRF": csrf }
-        : {}),
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(method !== "GET" ? { "X-Raymond-CSRF": csrf } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
     signal,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, rememberSession } from "../lib/api";
+import { api, forgetSession, hasSession, rememberSession } from "../lib/api";
 import type { Config, Operation, State } from "../lib/types";
 export function useDashboard() {
   const [state, setState] = useState<State>();
@@ -103,7 +103,7 @@ export function useDashboard() {
     }
     void boot();
     const interval = setInterval(() => {
-      if (!running.current && !connected.current) void boot();
+      if (!running.current && !connected.current && hasSession()) void boot();
     }, 10000);
     return () => {
       controller.abort();
@@ -140,22 +140,30 @@ export function useDashboard() {
           csrf.current,
           signal,
         );
-        op = await monitorOperation(op, signal, setNotice, () =>
-          setOnline(false),
+        if (action === "stop") {
+          // Stopping ends every session, and nothing answers here afterwards.
+          forgetSession();
+          csrf.current = "";
+          connected.current = false;
+          setOnline(false);
+          setNotice(
+            "Raymond is stopping. Run raymond start and then raymond dashboard to return.",
+          );
+          return;
+        }
+        op = await monitorOperation(
+          op,
+          signal,
+          setNotice,
+          () => setOnline(false),
+          action === "save" &&
+            draft?.main_domain !== state?.active.config.main_domain,
         );
         if (op.status !== "succeeded")
           throw new Error(
             op.error ||
               "The operation failed. Your saved changes may still be pending.",
           );
-        if (action === "stop") {
-          setOnline(false);
-          connected.current = false;
-          setNotice(
-            "Raymond is stopped. Run raymond start to bring your workspace back.",
-          );
-          return;
-        }
         const next = await api<State>("state", undefined, "", signal);
         setState(next);
         setDraft(
@@ -189,7 +197,7 @@ export function useDashboard() {
         setBusy(false);
       }
     },
-    [dirty, online],
+    [dirty, online, draft, state],
   );
   return {
     state,
@@ -202,6 +210,19 @@ export function useDashboard() {
     result,
     dirty,
     submit,
+    signOut: async () => {
+      try {
+        await api("session", undefined, csrf.current, undefined, "DELETE");
+      } catch (error) {
+        setNotice((error as Error).message);
+        return;
+      }
+      forgetSession();
+      csrf.current = "";
+      connected.current = false;
+      setOnline(false);
+      setNotice("Signed out. Run raymond dashboard to authorize this browser.");
+    },
     discard: () => {
       if (state) setDraft(structuredClone(state.saved.config));
       setNotice("Browser draft discarded.");
@@ -215,7 +236,9 @@ async function monitorOperation(
   signal: AbortSignal | undefined,
   progress: (message: string) => void,
   disconnected: () => void,
+  hostnameChanges = false,
 ): Promise<Operation> {
+  let failures = 0;
   const deadline = Date.now() + 15 * 60 * 1000;
   while (["queued", "running"].includes(op.status)) {
     if (Date.now() > deadline)
@@ -232,8 +255,15 @@ async function monitorOperation(
         "",
         signal,
       );
+      failures = 0;
     } catch {
       disconnected();
+      // A new dashboard hostname makes this page's address stop answering. Allow
+      // time for a failed activation to restore the old one before giving up.
+      if (hostnameChanges && ++failures > 30)
+        throw new Error(
+          "The dashboard hostname changed. Run raymond dashboard to reopen it.",
+        );
     }
   }
   return op;

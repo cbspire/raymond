@@ -88,6 +88,18 @@ func TestOwnerCLIReplacementCAS(t *testing.T) {
 	if e := os.WriteFile(path, []byte("old executable"), 0755); e != nil {
 		t.Fatal(e)
 	}
+	// A deleted CLI must not block service updates; an unsafe one still must.
+	missing, e := helperTest(t, OwnerRequest{Action: "cli-read", Path: path + "-deleted"})
+	if e != nil || len(missing.Data) != 0 || missing.Revision != "" {
+		t.Fatal("missing CLI", missing, e)
+	}
+	link := path + "-link"
+	if e = os.Symlink(path, link); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = helperTest(t, OwnerRequest{Action: "cli-read", Path: link}); e == nil {
+		t.Fatal("followed a linked CLI")
+	}
 	before, e := helperTest(t, OwnerRequest{Action: "cli-read", Path: path})
 	if e != nil {
 		t.Fatal(e)
@@ -110,5 +122,36 @@ func TestOwnerCallRejectsUnrepresentableIdentity(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "invalid enrolled account") {
 			t.Fatalf("identity %v reached helper execution: %v", ids, err)
 		}
+	}
+}
+
+func TestEnrollmentPreparesOwnerDirectoryBeforeChanges(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("ordinary owner")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cli := filepath.Join(home, "raymond")
+	if e := os.WriteFile(cli, []byte("cli"), 0755); e != nil {
+		t.Fatal(e)
+	}
+	dir := filepath.Join(home, ".raymond")
+	if e := os.Mkdir(dir, 0755); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := helperTest(t, OwnerRequest{Action: "check-cli", Path: cli}); e != nil {
+		t.Fatal(e)
+	}
+	if st, e := os.Stat(dir); e != nil || st.Mode().Perm() != 0700 {
+		t.Fatal("readable owner directory was not made private", st, e)
+	}
+	if _, e := helperTest(t, OwnerRequest{Action: "credential", Data: []byte("{}")}); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.Chmod(dir, 0777); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := helperTest(t, OwnerRequest{Action: "check-cli", Path: cli}); e == nil {
+		t.Fatal("accepted an owner directory that others can write")
 	}
 }

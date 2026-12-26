@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"github.com/cbspire/raymond/internal/config"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,9 +13,13 @@ import (
 	"time"
 )
 
-type stubBackend struct{ calls int }
+type stubBackend struct{ calls, states int }
 
-func (s *stubBackend) State(context.Context) (State, error) { return State{Version: "test"}, nil }
+func (s *stubBackend) ActiveConfig() (config.Config, error) { return config.Config{}, nil }
+func (s *stubBackend) State(context.Context) (State, error) {
+	s.states++
+	return State{Version: "test"}, nil
+}
 func (s *stubBackend) Submit(context.Context, Request) (Operation, error) {
 	s.calls++
 	return Operation{ID: "test", Status: "queued"}, nil
@@ -202,5 +207,151 @@ func TestHeaderSessionMigrationRevokesLegacyCookies(t *testing.T) {
 	}
 	if _, ok := persisted.Session(capability); !ok {
 		t.Fatal("header capability was lost on restart")
+	}
+}
+
+type configuredBackend struct {
+	stubBackend
+	config config.Config
+}
+
+func (b *configuredBackend) ActiveConfig() (config.Config, error) { return b.config, nil }
+
+// State starts a dropped-UID helper; unauthenticated callers must not trigger it.
+func TestUnauthenticatedRequestsDoNotReadState(t *testing.T) {
+	a, err := NewAuth(filepath.Join(t.TempDir(), "auth.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &stubBackend{}
+	h := Handler(b, a, "owner", "proxy")
+	for _, host := range []string{"raymond.test", "attacker.test"} {
+		r := httptest.NewRequest("GET", "http://"+host+Prefix+"state", nil)
+		r.Header.Set("Authorization", "Bearer proxy")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 401 && w.Code != 403 {
+			t.Fatal(w.Code)
+		}
+	}
+	if b.states != 0 {
+		t.Fatal("unauthenticated request read manager state")
+	}
+}
+func TestConfiguredDashboardBrowserBoundary(t *testing.T) {
+	c, err := config.Decode(strings.NewReader("version: 1\nmain_domain: raymond.internal\ndns:\n  zones: [internal]\nproxy:\n  listen: 127.0.0.42:8080\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := NewAuth(filepath.Join(t.TempDir(), "auth.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch, _ := a.Launch()
+	session, csrf, err := a.Exchange(launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &configuredBackend{config: c}
+	h := Handler(b, a, "owner", "proxy")
+	for _, tc := range []struct {
+		host, origin string
+		want         int
+	}{
+		{"raymond.internal:8080", "http://raymond.internal:8080", 202},
+		{"raymond.test", Origin, 403},
+		{"raymond.internal", "http://raymond.internal", 403},
+		{"raymond.internal:8080", Origin, 403},
+		{"child.raymond.internal:8080", "http://child.raymond.internal:8080", 403},
+	} {
+		req := httptest.NewRequest("POST", "http://"+tc.host+Prefix+"operations", strings.NewReader(`{"action":"restart"}`))
+		req.Header.Set("Authorization", "Bearer proxy")
+		req.Header.Set("Origin", tc.origin)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(SessionHeader, session)
+		req.Header.Set("X-Raymond-CSRF", csrf)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Fatalf("host=%s origin=%s: %d %s", tc.host, tc.origin, w.Code, w.Body.String())
+		}
+	}
+	if b.calls != 1 {
+		t.Fatalf("unexpected operations: %d", b.calls)
+	}
+}
+
+type blockingBackend struct {
+	stubBackend
+	entered, release chan struct{}
+}
+
+func (b *blockingBackend) ActiveConfig() (config.Config, error) {
+	b.entered <- struct{}{}
+	<-b.release
+	return config.Config{}, nil
+}
+
+func TestBrowserRequestsAreBounded(t *testing.T) {
+	a, e := NewAuth(filepath.Join(t.TempDir(), "auth.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	b := &blockingBackend{entered: make(chan struct{}, maxBrowserRequests+1), release: make(chan struct{})}
+	h := Handler(b, a, "owner", "proxy")
+	call := func(credential string) int {
+		r := httptest.NewRequest("GET", "http://raymond.test"+Prefix+"state", nil)
+		r.Header.Set("Authorization", "Bearer "+credential)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	done := make(chan int, maxBrowserRequests)
+	for range maxBrowserRequests {
+		go func() { done <- call("proxy") }()
+	}
+	for range maxBrowserRequests {
+		<-b.entered
+	}
+	if got := call("proxy"); got != 503 {
+		t.Fatalf("unbounded browser request: %d", got)
+	}
+	if got := call("owner"); got != 200 {
+		t.Fatalf("browser load blocked the owner: %d", got)
+	}
+	close(b.release)
+	for range maxBrowserRequests {
+		if got := <-done; got != 401 {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestStopEndsDashboardSessions(t *testing.T) {
+	a, e := NewAuth(filepath.Join(t.TempDir(), "auth.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := Handler(&stubBackend{}, a, "owner", "proxy")
+	for _, tc := range []struct {
+		action string
+		alive  bool
+	}{{"restart", true}, {"stop", false}} {
+		launch, e := a.Launch()
+		if e != nil {
+			t.Fatal(e)
+		}
+		session, _, e := a.Exchange(launch)
+		if e != nil {
+			t.Fatal(e)
+		}
+		r := httptest.NewRequest("POST", "http://control"+Prefix+"operations", strings.NewReader(`{"action":"`+tc.action+`"}`))
+		r.Header.Set("Authorization", "Bearer owner")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if _, alive := a.Session(session); w.Code != 202 || alive != tc.alive {
+			t.Fatalf("%s: status %d, session alive %v", tc.action, w.Code, alive)
+		}
 	}
 }

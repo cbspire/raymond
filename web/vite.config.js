@@ -8,7 +8,7 @@ export default defineConfig({
   build: {
     outDir: "../internal/proxy/web",
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         entryFileNames: "dashboard.js",
         chunkFileNames: "chunk-[hash].js",

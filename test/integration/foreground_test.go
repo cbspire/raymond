@@ -37,7 +37,7 @@ func TestForegroundDNSAndHTTP(t *testing.T) {
 	fixtureListeners(t, &c)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- server.Run(ctx, c) }()
+	go func() { done <- server.Run(ctx, c, nil) }()
 	defer func() {
 		cancel()
 		select {
@@ -102,7 +102,7 @@ func TestConcurrentFiftyHosts(t *testing.T) {
 	fixtureListeners(t, &c)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- server.Run(ctx, c) }()
+	go func() { done <- server.Run(ctx, c, nil) }()
 	defer func() {
 		cancel()
 		if e := <-done; e != nil {

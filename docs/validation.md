@@ -33,22 +33,49 @@ The referenced run measured 50 native-OS-resolved concurrent requests at about 2
 
 ## Other verification
 
-- `make check`: format, vet, golangci-lint v2.12.0, unit tests, race detector and static binary build.
+- `make check`: format, vet, golangci-lint v2.16.0, unit tests, race detector and static binary build.
 - `make integration`: ordinary high-port DNS over TCP/UDP and HTTP tests. macOS fixtures use existing localhost sockets; privileged acceptance separately validates the real dedicated aliases.
 - HTTP tests cover large bodies, raw URL preservation, forwarding-header spoofing, streaming, real WebSocket frames, connection reuse and 404/502 behavior.
 - Short fuzz runs completed 210,211 normalization and 134,325 suffix-boundary executions with no failures.
 - Installer fixtures cover OS/architecture selection, pinned/latest versions, failed downloads, missing/ambiguous/corrupted checksums, non-regular archive members, failed executable startup, directory/symlink destinations, and offline archive mode.
 - Ownership tests cover atomic publication, no-overwrite behavior, safe permissions, symlink refusal, changed-file refusal and lifecycle lock exclusion.
-- `govulncheck` passes using the patched Go 1.26.10 minimum. CodeQL is conditional on repository support: private repositories opt in using `RAYMOND_CODEQL_ENABLED=true` after enabling code scanning. Otherwise its job is explicitly skipped and the summary explains the missing coverage.
+- `govulncheck` passes using the patched Go 1.27.5 minimum. CodeQL is conditional on repository support: private repositories opt in using `RAYMOND_CODEQL_ENABLED=true` after enabling code scanning. Otherwise its job is explicitly skipped and the summary explains the missing coverage.
 - Pinned actionlint and shell syntax checks pass. Four GoReleaser archives and SHA-256 manifests are built for darwin/linux × amd64/arm64. Native acceptance covers darwin/arm64 and linux/amd64; the other two targets are cross-built.
+
+## Local Linux guests
+
+`test/container/run.sh` runs the Linux lifecycle, management, CoreDNS coexistence and privilege-drop suites in disposable Apple Container guests on Apple silicon. See [its guide](../test/container/README.md). Guests are Ubuntu 24.04/arm64 with a kernel rebuilt to add dummy interfaces; hosted Ubuntu amd64 and macOS arm64 jobs remain the release gate.
+
+All six suites passed on 2026-12-25 for candidate `45de8f1` (tested as `e6c8435`, before a history rewrite that changed only author emails): packaged lifecycle and offline runtime; a full virtual machine restart after which the service, manager and DNS returned without help; the install experience; 0.1.1 migration, enrollment, dashboard sessions, native update, rollback and cleanup; CoreDNS 1.15.0 on port 53 delegating to Raymond on port 1053; and the unit suites as root and as an ordinary account. A physical machine or Mac restart has not been tested.
+
+### Measured install and upgrade times
+
+Candidate `45de8f1`, single runs from local archives, without download or typing a password:
+
+| Step | Ubuntu 24.04/amd64, GitHub runner | Ubuntu 24.04/arm64, local virtual machine |
+| --- | --- | --- |
+| Fresh install, service running | 2.0 s | 1.3 s |
+| Nothing installed to first wildcard route | 3.6 s | 2.3 s |
+| Repeated install | 1.8 s | 1.5 s |
+| Managed upgrade | 2.4–2.9 s | 1.4–1.6 s |
+| Failed upgrade, rolled back | 4.3 s | 2.2 s |
+| Uninstall | 1.1 s | 0.5 s |
+
+Downloading, verifying and installing only the published 0.1.1 executable took 3.0–3.6 s on one macOS/arm64 workstation. The acceptance test fails above 1 minute for installation or 2 minutes to the first route. macOS timings are in the `TIMING` lines of each macOS **smoke** job.
+
+### Homebrew
+
+`scripts/test-homebrew.sh` passed on macOS/arm64 for the same candidate: install 0.1.1, upgrade, reinstall, uninstall, `brew style`, `brew audit --strict` and `brew test`, with the user configuration preserved. The macOS **smoke** job additionally runs `raymond setup` and `raymond uninstall` from the Homebrew copy.
+
+Native macOS 15/arm64 and Ubuntu 24.04/amd64 results for this candidate are in the [release pull request's checks](https://github.com/cbspire/raymond/pull/10/checks). Beyond the lifecycle table above, they cover the macOS privilege drop, log permissions and rotation, a custom DNS port beside another DNS server, and waiting for launchd to finish stopping a service. Tagging runs the same jobs again on the exact release commit.
 
 ## Distribution and release checks
 
-The **Privileged OS integration** workflow uploads candidate archives, checksums, metadata, installer and configuration/docs. Its immutable artifact names include the tested Git SHA; evidence logs are uploaded per OS. Artifacts expire after 14 days. Candidate versions are `0.1.0-rc.g<commit>`, while final tagged releases use their actual version.
+The **Privileged OS integration** workflow uploads candidate archives, checksums, metadata, installer and configuration/docs. Its immutable artifact names include the tested Git SHA; evidence logs are uploaded per OS. Artifacts expire after 14 days. Candidate versions are `0.1.2-rc.g<commit>`, while final tagged releases use their actual version.
 
-Release tags use plain semantic versions, such as `0.1.0`, without a `v` prefix. Repository branch/tag protections, environment approval rules, dependency/secret scanning and optional artifact signing/attestation are settings or release-policy actions, not automatically enabled by source files. The release workflow requires CI, security and native OS acceptance before its publication job, followed by any approval rules configured on GitHub's `release` environment.
+Release tags use plain semantic versions, such as `0.1.0`, without a `v` prefix. Repository branch/tag protections, environment approval rules, dependency/secret scanning are settings or release-policy actions, not automatically enabled by source files. The publication job also attests every archive's build provenance; that step can only be exercised by an actual release. The release workflow requires CI, security and native OS acceptance before its publication job, followed by any approval rules configured on GitHub's `release` environment.
 
-Linux integration currently requires already-active systemd-networkd/systemd-resolved and the resolved stub symlink. Other Linux resolver arrangements fail closed. macOS's installed daemon runs as root for privileged ports and alias reconstruction; privilege isolation remains future hardening. No HTTPS, certificates or trust-store changes are included in v0.1.
+Linux integration currently requires already-active systemd-networkd/systemd-resolved and the resolved stub symlink. Other Linux resolver arrangements fail closed. macOS's installed daemon starts as root for its ports and aliases, then drops to `nobody`; this needs a passing native macOS run before release. No HTTPS, certificates or trust-store changes are included in v0.1.
 
 ## Local setup and dashboard changes
 
@@ -59,7 +86,7 @@ Local macOS 27/arm64 checks also verified the opt-in Docker wildcard coexistence
 
 ## 0.1.2 management acceptance
 
-This branch adds `internal/manager/native_test.go` to the disposable native smoke run. It is compiled here but must pass on actual macOS 15/arm64 and Ubuntu 24.04/amd64 runners before release. Compilation and browser fixtures are not evidence of native lifecycle success.
+`internal/manager/native_test.go` is part of the disposable native smoke run. It must pass on actual macOS 15/arm64 and Ubuntu 24.04/amd64 runners before release. Compilation and browser fixtures are not evidence of native lifecycle success.
 
 The new runner test downloads the immutable 0.1.1 baseline, installs/migrates it as one ordinary owner, then temporarily appends an owner-specific denial to the disposable runner's sudoers policy. The root test driver validates and restores the exact original policy. Subsequent owner setup/doctor/status/start/stop/restart/log commands must work with further elevation denied. It verifies credential delivery to the restricted proxy, browser session exchange, wildcard DNS/HTTP, config comment preservation, failed activation/pending/discard, native binary/CLI/manager replacement, rollback after owner publication, orphan-journal recovery, persistent browser sessions, hostile Origin/path/URL rejection and conservative cleanup. Updates use verified native fixture archives through a test-only transport for the fixed release URLs, without publishing a release or adding a configurable production URL.
 

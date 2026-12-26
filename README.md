@@ -4,22 +4,30 @@ Local wildcard DNS and HTTP reverse proxying in one native Go binary.
 
 Map a local app once and use as many nested site hostnames as your local app needs. Raymond preserves the original HTTP Host, path, query, cookies, redirects and streaming traffic, including WebSocket upgrades.
 
-**Release 0.1.1:** native macOS 15/arm64 and Ubuntu 24.04/amd64 acceptance covers packaged setup, native DNS, crash/restart recovery, cleanup and offline runtime. Download published binaries from [GitHub Releases](https://github.com/cbspire/raymond/releases), or build from source below. See [validation evidence](docs/validation.md).
-
-## Install
+## Quick start
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/cbspire/raymond/main/install.sh | bash
 ```
 
-Run as your normal user. The installer verifies the download, creates your user configuration, asks for administrator access to configure local DNS and the background service, and starts Raymond. It adds the command to your shell profile when needed; open a new terminal afterward. Visit [http://raymond.test](http://raymond.test).
+Run it as your normal user. It downloads the build for your Mac or Linux machine, verifies its checksum, asks for your password once to configure local DNS and the background service, and opens the dashboard at [http://raymond.test](http://raymond.test).
 
-```sh
-raymond upgrade                  # Latest stable release
-raymond upgrade --version 0.1.1  # A specific release
-```
+1. In the dashboard, choose **Add service**.
+2. Enter a wildcard domain such as `*.app.raymond.test` and the port of your local app.
+3. Choose **Keep in draft**, then **Save & Apply**, and open `http://anything.app.raymond.test`.
 
-`raymond update` is an alias. Existing configuration is preserved. Setup briefly stops the service while updating it and restores the previous service if the update fails. To apply edited routes without downloading a release, run `raymond setup`.
+No later command needs your password, except `raymond uninstall`.
+
+| Task | Command |
+| --- | --- |
+| Open the dashboard | `raymond dashboard` |
+| Check or diagnose | `raymond status`, `raymond doctor`, `raymond logs` |
+| Control the service | `raymond start`, `raymond stop`, `raymond restart` |
+| Apply an edited `~/.raymond/raymond.yaml` | `raymond setup` |
+| Upgrade | `raymond upgrade` |
+| Remove the service, keeping your configuration | `raymond uninstall` |
+
+If setup reports a conflict, nothing was changed: see [troubleshooting](docs/troubleshooting.md). A [Homebrew formula](docs/homebrew.md) is ready but its tap is not published yet. Raymond is tested natively on macOS 15 (Apple silicon) and Ubuntu 24.04 (amd64); see [supported platforms](docs/release.md#supported-platforms) and [validation evidence](docs/validation.md).
 
 ## What it does
 
@@ -31,11 +39,11 @@ raymond upgrade --version 0.1.1  # A specific release
 
 **One native executable, no application runtime dependencies.** Raymond includes its DNS server and HTTP proxy. It needs no Go installation, Docker, Python, Node, nginx or dnsmasq to run. Linux binaries are statically linked; macOS uses only system libraries. YAML is configuration data. Installed service/split-DNS integration uses the OS's native management tools and services, described below.
 
-**HTTP only.** HTTPS, certificates and trust-store changes are deferred to v0.2. There is no caching, compression or rewriting. This 0.1.2 feature branch adds an authenticated local dashboard and native management broker; its native acceptance checks must pass before release. `.local` is rejected because it conflicts with mDNS/Bonjour. Local processes can reach the proxy; loopback is not an authentication boundary.
+**HTTP only.** HTTPS, certificates and trust-store changes are deferred to v0.2. There is no caching, compression or rewriting. 0.1.2 adds an authenticated local dashboard and native management broker. `.local` is rejected because it conflicts with mDNS/Bonjour. Local processes can reach the proxy; loopback is not an authentication boundary.
 
 ## Build from source
 
-Development needs Git, Make and **Go 1.26.10 or a later compatible patched toolchain**. Frontend changes also need Node 22.12+ (`npm ci --prefix web && npm run build --prefix web`); ordinary Go builds use the checked-in embedded assets. The compiled binary does not require Go or another language runtime.
+Development needs Git, Make and **Go 1.27.5 or a later compatible patched toolchain**. Frontend changes also need Node 22.12+ (`npm ci --prefix web && npm run build --prefix web`); ordinary Go builds use the checked-in embedded assets. The compiled binary does not require Go or another language runtime.
 
 ```sh
 git clone https://github.com/cbspire/raymond.git
@@ -60,12 +68,13 @@ bin/raymond config path
 
 This creates `~/.raymond/raymond.yaml` with private permissions, a dedicated `raymond.test` zone and an empty route list. Existing settings are validated and preserved. Without sudo, `install` prepares only this user configuration.
 
-After privileged installation and service startup, [http://raymond.test](http://raymond.test) serves the embedded React management dashboard, including an empty service directory when no mappings exist. It is embedded in the executable, works offline and needs no extra web server. An explicit route matching `raymond.test` takes precedence over the dashboard landing page.
+After privileged installation and service startup, [http://raymond.test](http://raymond.test) serves the embedded React management dashboard, including an empty service directory when no mappings exist. It is embedded in the executable, works offline and needs no extra web server. Set `main_domain: raymond.internal` with `dns.zones: [internal]` to use only `.internal` names. The main domain is a full hostname, without a leading dot; see the [configuration reference](docs/configuration.md). An explicit route matching the dashboard hostname takes precedence over the dashboard landing page.
 
 Edit the generated file to add your local app mappings, for example:
 
 ```yaml
 version: 1
+main_domain: raymond.test
 dns:
   zones: [raymond.test]
   listen: 127.0.0.43:53
@@ -98,10 +107,10 @@ Review the platform requirements before running administrator commands:
 
 | Platform | Requirements and privilege model |
 | --- | --- |
-| [macOS](docs/macos.md) | launchd, dedicated `lo0` aliases and owned `/etc/resolver/<zone>` files. The daemon runs as root in v0.1. |
+| [macOS](docs/macos.md) | launchd, dedicated `lo0` aliases and owned `/etc/resolver/<zone>` files. The daemon starts as root for its ports and aliases, then serves as `nobody`. |
 | [Linux](docs/linux.md) | Both systemd-resolved and systemd-networkd already active; `/etc/resolv.conf` resolves to `/run/systemd/resolve/stub-resolv.conf`. The service uses DynamicUser and CAP_NET_BIND_SERVICE. |
 
-NetworkManager-only, non-systemd and container setups are unsupported for automatic Linux integration. Raymond refuses conflicts and does not rewrite `resolv.conf` or overwrite unrelated resolver files. An existing `0.0.0.0:80` listener is refused by default; macOS users can explicitly enable the coexistence option below when their exact loopback bind is available. OS integration requires the default addresses and ports shown above.
+NetworkManager-only, non-systemd and container setups are unsupported for automatic Linux integration. Raymond refuses conflicts and does not rewrite `resolv.conf` or overwrite unrelated resolver files. An existing `0.0.0.0:80` listener is refused by default; macOS users can explicitly enable the coexistence option below when their exact loopback bind is available. OS integration requires the dedicated addresses and HTTP port shown above. macOS setup can use a custom DNS port, such as `127.0.0.43:1053`, to coexist with another DNS server; Linux setup requires port 53.
 
 On macOS, Docker Desktop can hold a wildcard socket even for a localhost-only published port. To permit separate-address HTTP coexistence without changing Docker, explicitly add this to your user configuration:
 
@@ -122,7 +131,7 @@ The following explicit commands install a protected copy of your reviewed binary
 ./bin/raymond status
 ```
 
-`raymond setup` enrolls the invoking ordinary account, validates its private configuration and installs independent native proxy/manager services using one protected executable. The default config is `~/.raymond/raymond.yaml`; use `--config path` for an invoking-user-owned custom file. Enrollment records that single owner, config path and CLI path outside the editable YAML and does not silently transfer them. The CLI executable must live in an owner-writable directory, such as `~/.local/bin`.
+`raymond setup` enrolls the invoking ordinary account, validates its private configuration and installs independent native proxy/manager services using one protected executable. The default config is `~/.raymond/raymond.yaml`; use `--config path` for an invoking-user-owned custom file. Enrollment records that single owner, config path and CLI path outside the editable YAML and does not silently transfer them. The CLI executable must live in an owner-writable directory, such as `~/.local/bin`; a Homebrew copy is [handled separately](docs/homebrew.md#who-owns-what).
 
 After enrollment, dashboard Save & Apply and CLI `setup`, `doctor`, `start`, `stop`, `restart`, `status`, `logs` and `upgrade` use the same private operation API without further sudo. Setup and successful CLI upgrades automatically open an authorized dashboard; `raymond dashboard` is an optional shortcut to reopen it. A short-lived private launch file delivers authorization; the token is absent from terminal output and process arguments. The dashboard shares the proxy listener and disappears when Raymond stops; the Unix-socket manager remains available for `raymond start`.
 
@@ -155,10 +164,10 @@ Software updates use verified native archives from the fixed Raymond release sou
 ./bin/raymond stop
 ./bin/raymond start
 ./bin/raymond restart
-sudo ./bin/raymond uninstall
+./bin/raymond uninstall     # Asks for administrator access
 ```
 
-These are separate lifecycle examples. Uninstall also stops the service if needed. It removes only recorded owned resources and refuses operator-modified installed files. Your `~/.raymond/raymond.yaml`, downloaded binary remain; empty directories/logs may also remain.
+These are separate lifecycle examples. Uninstall also stops the service if needed. It removes only recorded owned resources and refuses operator-modified installed files. Your `~/.raymond/raymond.yaml` and downloaded binary remain; empty directories/logs may also remain.
 
 For config changes, use dashboard Save & Apply or edit your user YAML and run `raymond setup`. Stale revisions are rejected, failed activation keeps saved changes pending, and Retry/Discard resolve them. Use `raymond upgrade` for a newer management-compatible stable release (0.1.2 or later); downloaded shell installers are not executed by the manager. Manual lifecycle commands remain available; changing protected installed files directly prevents safe cleanup. No hot reload is provided.
 
@@ -172,7 +181,7 @@ less install-raymond.sh
 RAYMOND_VERSION=0.1.1 bash install-raymond.sh
 ```
 
-Set `RAYMOND_BINARY_ONLY=1` to download only the executable, without configuration, administrator access or shell-profile edits. For offline archives, also set `RAYMOND_ARCHIVE_DIR=/absolute/path/to/dist` and pin `RAYMOND_VERSION`. `RAYMOND_INSTALL_DIR` overrides the default `~/.local/bin`. Checksums provide integrity from the release source; they are not independent signing/provenance.
+Set `RAYMOND_BINARY_ONLY=1` to download only the executable, without configuration, administrator access or shell-profile edits. For offline archives, also set `RAYMOND_ARCHIVE_DIR=/absolute/path/to/dist` and pin `RAYMOND_VERSION`. `RAYMOND_INSTALL_DIR` overrides the default `~/.local/bin`. Checksums provide integrity from the release source. From 0.1.2, archives also carry signed [build provenance](docs/installation.md#verify-build-provenance).
 
 ## Develop and validate
 
@@ -180,13 +189,16 @@ Set `RAYMOND_BINARY_ONLY=1` to download only the executable, without configurati
 make check
 make integration
 bash scripts/test-installer.sh
-go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+bash scripts/test-homebrew.sh    # After make snapshot; uses a disposable Homebrew copy
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 ```
 
-`make check` runs formatting checks, vet, pinned static analysis, unit/race tests and a static build. First-time tooling/dependency installation needs Internet access. Normal serving contacts only configured local backends; explicit update checks/upgrades contact the fixed release source. `make snapshot` needs GoReleaser v2.16.0 and builds all four native archives without publishing.
+`make check` runs formatting checks, vet, pinned static analysis, unit/race tests and a static build. First-time tooling/dependency installation needs Internet access. Normal serving contacts only configured local backends; explicit update checks/upgrades contact the fixed release source. `make snapshot` needs GoReleaser v2.20.7 and builds all four native archives without publishing.
+
+On Apple silicon, `test/container/run.sh` runs the Linux acceptance suites in disposable Apple Container guests without touching the host; see [validation](docs/validation.md#local-linux-guests).
 
 Privileged acceptance tests run separately on disposable macOS/Linux PR runners. For a manual run, prepare GoReleaser snapshot archives in `dist/`, then run `RAYMOND_PRIVILEGED_SMOKE=1 scripts/smoke.sh` only on a reviewed disposable supported runner. The compiled test helpers are CI tools, not part of the distributed product. Release publication is gated on those tests, security checks and configured approval rules.
 
 The vulnerability scan runs on every PR. CodeQL runs automatically for public repositories; for a private repository, enable code scanning in Settings → Code security and set the repository Actions variable `RAYMOND_CODEQL_ENABLED=true`. Otherwise CodeQL is explicitly reported as skipped. See [security configuration](docs/security.md).
 
-Further reading: [installation](docs/installation.md), [troubleshooting](docs/troubleshooting.md), [architecture](docs/architecture.md), [security](docs/security.md), [contributing](CONTRIBUTING.md), and [license](LICENSE).
+Further reading: [installation](docs/installation.md), [Homebrew](docs/homebrew.md), [releasing](docs/release.md), [troubleshooting](docs/troubleshooting.md), [architecture](docs/architecture.md), [security](docs/security.md), [contributing](CONTRIBUTING.md), and [license](LICENSE).

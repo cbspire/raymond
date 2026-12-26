@@ -74,6 +74,21 @@ export function System({
           Stop Raymond
         </Button>
       </div>
+      <div className="panel">
+        <h2>Browser access</h2>
+        <p>
+          Sign out ends this tab&apos;s access. To end access everywhere, run{" "}
+          <code>raymond dashboard --revoke</code>.
+        </p>
+        <Button
+          disabled={!d.online || d.busy}
+          onClick={() => {
+            void d.signOut();
+          }}
+        >
+          Sign out
+        </Button>
+      </div>
     </section>
   );
 }

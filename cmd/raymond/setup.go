@@ -2,15 +2,30 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"time"
 
+	"github.com/cbspire/raymond/internal/config"
 	"github.com/cbspire/raymond/internal/control"
+	"github.com/cbspire/raymond/internal/diagnostics"
 	"github.com/cbspire/raymond/internal/install"
 	"github.com/cbspire/raymond/internal/manager"
 )
+
+// preflight reports problems that need no privileges before asking for a password.
+// The privileged side repeats every check.
+func preflight(path string) (config.Config, error) {
+	c, e := config.Load(path)
+	if e != nil {
+		return c, fmt.Errorf("%s: %w", path, e)
+	}
+	if e = diagnostics.CheckWildcardListeners(c); errors.Is(e, diagnostics.ErrWildcardConflict) {
+		return c, e
+	}
+	return c, install.PlatformCheck(c.DNS.Zones...)
+}
 
 func setupCommand(args []string) error {
 	path, e := userFileArg(args, "--config")
@@ -35,25 +50,21 @@ func setupCommand(args []string) error {
 				return e
 			}
 		}
-		executable, e := os.Executable()
+		c, e := preflight(path)
 		if e != nil {
 			return e
 		}
-		fmt.Println("Raymond needs administrator access once to enroll local management, configure DNS and start its service.")
-		command := exec.Command("/usr/bin/sudo", "--", executable, "setup", "--config", path)
-		tty, e := os.OpenFile("/dev/tty", os.O_RDWR, 0)
-		if e == nil {
-			defer tty.Close()
-			command.Stdin = tty
-		} else {
-			command.Stdin = os.Stdin
-		}
-		command.Stdout, command.Stderr = os.Stdout, os.Stderr
-		if e = command.Run(); e != nil {
+		executable, e := ownerAdministrativeCLI()
+		if e != nil {
 			return e
 		}
+		fmt.Println("Raymond needs administrator access once to configure local DNS and start its service.")
+		if e = elevate(executable, "setup", "--config", path); e != nil {
+			return fmt.Errorf("setup did not complete: %w", e)
+		}
+		fmt.Printf("Raymond is ready at %s\n", c.DashboardOrigin())
 		if e = dashboardCommand(nil); e != nil {
-			fmt.Printf("Raymond is ready. %v\n", e)
+			fmt.Println(e)
 		}
 		return nil
 	}
@@ -89,7 +100,7 @@ func setupCommand(args []string) error {
 		if e = enrollSetup(path); e != nil {
 			return e
 		}
-		fmt.Println("Raymond management enrolled. Future dashboard and CLI operations need no sudo.")
+		fmt.Println("Service installed and started. Later commands need no password.")
 		return nil
 	}
 	// A deliberate root-only legacy installation has no ordinary account to enroll.

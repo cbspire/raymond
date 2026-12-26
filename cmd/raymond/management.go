@@ -30,7 +30,12 @@ func waitOperation(ctx context.Context, client *control.Client, request control.
 	if e := client.Call(ctx, http.MethodPost, control.Prefix+"operations", request, &op); e != nil {
 		return e
 	}
+	phase := ""
 	for op.Status == "queued" || op.Status == "running" {
+		if op.Phase != "" && op.Phase != phase {
+			phase = op.Phase
+			fmt.Fprintf(os.Stderr, "%s…\n", phase)
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -68,12 +73,23 @@ func managedCommand(client *control.Client, request control.Request) error {
 	return nil
 }
 func dashboardCommand(args []string) error {
-	if len(args) != 0 || os.Geteuid() == 0 {
-		return fmt.Errorf("run raymond dashboard as the enrolled ordinary account, without arguments")
+	revoke := len(args) == 1 && args[0] == "--revoke"
+	if (len(args) != 0 && !revoke) || os.Geteuid() == 0 {
+		return fmt.Errorf("run raymond dashboard [--revoke] as the enrolled ordinary account")
 	}
 	client, e := control.OwnerClient()
 	if e != nil {
 		return fmt.Errorf("dashboard access unavailable; run raymond setup: %w", e)
+	}
+	if revoke {
+		defer client.HTTP.CloseIdleConnections()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if e = client.Call(ctx, http.MethodDelete, control.Prefix+"session", nil, nil); e != nil {
+			return e
+		}
+		fmt.Println("All dashboard sessions were revoked. Run raymond dashboard to authorize a browser again.")
+		return nil
 	}
 	return openDashboard(client, openBrowser)
 }
@@ -89,12 +105,12 @@ func openDashboard(client *control.Client, opener func(context.Context, string) 
 	if e = client.Call(ctx, "GET", control.Prefix+"state", nil, &state); e != nil {
 		return e
 	}
-	if _, matched := router.New(state.Active.Config.Routes).Match(router.DashboardHost); matched {
-		return fmt.Errorf("a configured application route shadows raymond.test; the dashboard cannot override it")
+	if _, matched := router.New(state.Active.Config.Routes).Match(state.Active.Config.DashboardHost()); matched {
+		return fmt.Errorf("a configured application route shadows %s; the dashboard cannot override it", state.Active.Config.DashboardHost())
 	}
 	covered := false
 	for _, zone := range state.Active.Config.DNS.Zones {
-		covered = covered || config.Within(router.DashboardHost, zone)
+		covered = covered || config.Within(state.Active.Config.DashboardHost(), zone)
 	}
 	if !covered {
 		return fmt.Errorf("dashboard hostname is outside the active DNS zones")
@@ -116,7 +132,7 @@ func openDashboard(client *control.Client, opener func(context.Context, string) 
 	}
 	// Open a private local redirect file so the single-use token is not exposed in
 	// a process argument, terminal output, HTTP query string or access log.
-	target := control.Origin + "/#token=" + url.QueryEscape(launch.Token)
+	target := state.Active.Config.DashboardOrigin() + "/#token=" + url.QueryEscape(launch.Token)
 	html := []byte(`<!doctype html><meta http-equiv="refresh" content="0;url=` + target + `"><title>Opening Raymond</title>`)
 	request, _ := json.Marshal(manager.OwnerRequest{Action: "launch", Data: html})
 	if e = manager.OwnerHelper(bytes.NewReader(request), io.Discard); e != nil {
@@ -260,7 +276,15 @@ func setupManaged(client *control.Client, path string) error {
 	if release.Newer(version, state.Version) {
 		action = control.Request{Action: "update", Version: version}
 	}
-	return waitOperation(ctx, client, action)
+	if e = waitOperation(ctx, client, action); e != nil {
+		return e
+	}
+	if action.Action == "retry" && version != state.Version {
+		fmt.Printf("The service still runs %s; this command is %s. Setup installs only newer published releases.\nTo run this build as the service, use raymond uninstall and then raymond setup.\n", state.Version, version)
+		return nil
+	}
+	fmt.Println("Raymond is up to date and running.")
+	return nil
 }
 func managedLogs(ctx context.Context, client *control.Client, options install.LogOptions) error {
 	defer client.HTTP.CloseIdleConnections()
@@ -366,9 +390,36 @@ func enrollNative(ctx context.Context, m control.Metadata, stage, revision strin
 	return install.ClearTransaction()
 }
 
+// uninstallAsOwner requests administrator access for the system resources, then
+// removes the private copy that setup made for a Homebrew installation.
+func uninstallAsOwner() error {
+	executable, e := currentExecutable()
+	if e != nil {
+		return e
+	}
+	administrative, e := ownerAdministrativeCLI()
+	if e != nil {
+		return e
+	}
+	fmt.Println("Raymond needs administrator access to remove its service and DNS configuration.")
+	if e = elevate(administrative, "uninstall"); e != nil {
+		return fmt.Errorf("uninstall did not complete: %w", e)
+	}
+	if administrative != executable {
+		if e = os.Remove(administrative); e != nil && !os.IsNotExist(e) {
+			return e
+		}
+		_ = os.Remove(filepath.Dir(administrative))
+		fmt.Println("Raymond service removed; your configuration is preserved. Remove the command with: brew uninstall raymond")
+		return nil
+	}
+	fmt.Printf("Raymond service removed; your configuration is preserved. Remove the command with: rm %q\n", executable)
+	return nil
+}
+
 func uninstallCommand() error {
 	if os.Geteuid() != 0 {
-		return fmt.Errorf("uninstall removes OS resources; explicitly run with sudo")
+		return uninstallAsOwner()
 	}
 	metadata, err := install.ManagementMetadata()
 	if err != nil && !os.IsNotExist(err) {
@@ -414,12 +465,11 @@ func uninstallCommand() error {
 		if err != nil {
 			return err
 		}
-		hash := config.Revision(data)
-		if !transaction.NewInstall || (hash != transaction.NewBinaryHash && hash != transaction.BinaryHash) {
+		if !transaction.ProvesBinary(config.Revision(data)) {
 			return fmt.Errorf("unproven bootstrap binary")
 		}
 	}
-	dir, e := os.MkdirTemp("", "raymond-uninstall-")
+	dir, e := os.MkdirTemp("/tmp", "raymond-uninstall-")
 	if e != nil {
 		return e
 	}

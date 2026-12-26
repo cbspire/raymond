@@ -257,3 +257,30 @@ func TestSubmitCleanupWaitHonorsCancellation(t *testing.T) {
 		t.Fatal("cleanup wait ignored request cancellation", e)
 	}
 }
+
+func TestActiveConfigIsReadOnlyAfterChanges(t *testing.T) {
+	b := backendFixture(t)
+	reads, stamp := 0, "one"
+	active := b.Active
+	b.Active = func() (control.ConfigView, error) { reads++; return active() }
+	b.Stamp = func() string { return stamp }
+	for range 100 {
+		if _, e := b.ActiveConfig(); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("verified the installation %d times", reads)
+	}
+	stamp = "two"
+	if _, e := b.ActiveConfig(); e != nil || reads != 2 {
+		t.Fatal("stale active configuration", reads, e)
+	}
+	b.Active = func() (control.ConfigView, error) { return control.ConfigView{}, errors.New("tampered") }
+	stamp = "three"
+	for range 2 {
+		if _, e := b.ActiveConfig(); e == nil {
+			t.Fatal("served a cached configuration after a failed verification")
+		}
+	}
+}

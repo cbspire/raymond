@@ -3,6 +3,7 @@ package install
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -18,7 +19,7 @@ import (
 	"github.com/cbspire/raymond/internal/diagnostics"
 	darwin "github.com/cbspire/raymond/internal/platform/darwin"
 	linux "github.com/cbspire/raymond/internal/platform/linux"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 const ConfigPath = "/etc/raymond/config.yaml"
@@ -37,6 +38,9 @@ func root() error {
 	}
 	return nil
 }
+
+// native reports a tool's output only as part of its error, so that successful
+// steps stay concise.
 func native(name string, args ...string) error {
 	return runNative(false, name, args...)
 }
@@ -54,14 +58,48 @@ func runNative(quiet bool, name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	c := exec.CommandContext(ctx, path, args...)
-	if !quiet {
-		c.Stdout = os.Stdout
-		c.Stderr = os.Stderr
+	if quiet {
+		return c.Run()
 	}
-	if e := c.Run(); e != nil {
-		return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), e)
+	output, e := c.CombinedOutput()
+	if e == nil {
+		return nil
 	}
-	return nil
+	detail := strings.TrimSpace(strings.ToValidUTF8(string(output), "?"))
+	if len(detail) > 1000 {
+		detail = "…" + strings.ToValidUTF8(detail[len(detail)-1000:], "")
+	}
+	if detail != "" {
+		detail = ": " + detail
+	}
+	return fmt.Errorf("%s %s: %w%s", name, strings.Join(args, " "), e, detail)
+}
+
+// showNative prints a tool's own report for status commands.
+func showNative(path string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, path, args...)
+	c.Stdout, c.Stderr = os.Stdout, os.Stderr
+	return c.Run()
+}
+
+// bootout removes a launchd service and waits until launchd has forgotten it.
+// launchctl can return while the old process is still exiting; a start in that
+// window would find the dying service loaded and never launch its replacement.
+func bootout(service string) error {
+	e := native("launchctl", "bootout", service)
+	// launchd kills a service that ignores SIGTERM after 20 seconds by default.
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if probeNative("launchctl", "print", service) != nil {
+			return nil
+		}
+		var exit *exec.ExitError
+		if e != nil && (!errors.As(e, &exit) || exit.ExitCode() != int(syscall.EINPROGRESS)) {
+			return e
+		}
+	}
+	return fmt.Errorf("launchd did not finish stopping %s", service)
 }
 func trusted(path string) error {
 	return trustedFor(path, 0)
@@ -142,18 +180,62 @@ func installLocked(path string) error {
 	}
 	return installSourceLocked(path, exe)
 }
-func installSourceLocked(path, exe string) error { return installSourceMode(path, exe, false) }
+func installSourceLocked(path, exe string) error {
+	return installSourceMode(path, exe, installOptions{})
+}
 
-func installSourceMode(path, exe string, replaceBinary bool) error {
+type installOptions struct {
+	replaceBinary bool
+	// restoring puts back a configuration that was already running. Conflicts that
+	// appeared since then must not turn a rollback into an outage.
+	restoring bool
+}
+
+// CheckActivation reports conflicts that would make a replacement fail, while the
+// running service is still untouched.
+func CheckActivation(path string) error {
 	c, e := config.Load(path)
 	if e != nil {
 		return e
 	}
-	if c.DNS.Listen != "127.0.0.43:53" || c.Proxy.Listen != "127.0.0.42:80" {
-		return fmt.Errorf("OS installation requires default addresses and ports; use serve for custom test ports")
+	if e = validateServiceListeners(c, runtime.GOOS); e != nil {
+		return e
 	}
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+	if e = diagnostics.CheckWildcardListeners(c); e != nil {
+		return e
+	}
+	return PlatformCheck(c.DNS.Zones...)
+}
+
+// Native service addresses stay fixed so alias ownership and cleanup remain bounded.
+// macOS split DNS can select a port; systemd-resolved requires DNS port 53.
+func validateServiceListeners(c config.Config, platform string) error {
+	if platform != "linux" && platform != "darwin" {
 		return fmt.Errorf("unsupported platform")
+	}
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	host, _, err := net.SplitHostPort(c.DNS.Listen)
+	if err != nil {
+		return err
+	}
+	if host != "127.0.0.43" || c.Proxy.Listen != "127.0.0.42:80" {
+		return fmt.Errorf("OS installation requires DNS at 127.0.0.43 and HTTP at 127.0.0.42:80; use serve for custom addresses or HTTP ports")
+	}
+	if platform == "linux" && c.DNS.Listen != "127.0.0.43:53" {
+		return fmt.Errorf("linux OS installation requires DNS port 53; use serve for custom test ports")
+	}
+	return nil
+}
+
+func installSourceMode(path, exe string, options installOptions) error {
+	c, e := config.Load(path)
+	if e != nil {
+		return e
+	}
+	if e = validateServiceListeners(c, runtime.GOOS); e != nil {
+		return e
 	}
 	files := darwin.Files(c)
 	if runtime.GOOS == "linux" {
@@ -203,13 +285,17 @@ func installSourceMode(path, exe string, replaceBinary bool) error {
 		return e
 	}
 	// Detect conflicts that need no aliases before creating owned OS resources.
-	if e = diagnostics.CheckWildcardListeners(c); e != nil {
-		return e
+	if !options.restoring {
+		if e = diagnostics.CheckWildcardListeners(c); e != nil {
+			return e
+		}
 	}
 	var created []string
 	if runtime.GOOS == "linux" {
-		if e = PlatformCheck(c.DNS.Zones...); e != nil {
-			return e
+		if !options.restoring {
+			if e = PlatformCheck(c.DNS.Zones...); e != nil {
+				return e
+			}
 		}
 		if _, e = net.InterfaceByName("raymond0"); e == nil {
 			return fmt.Errorf("raymond0 already exists; refusing ambiguous ownership")
@@ -235,12 +321,12 @@ func installSourceMode(path, exe string, replaceBinary bool) error {
 		}
 	}
 	// On macOS missing aliases cannot be bind-checked until explicitly added.
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" && !options.restoring {
 		if e = diagnostics.Check(c); e != nil {
 			return e
 		}
 	}
-	if e = applyResources(statePath, files, created, replaceBinary); e != nil {
+	if e = applyResources(statePath, files, created, options.replaceBinary); e != nil {
 		return e
 	}
 	fail := func(e error) error {
@@ -250,8 +336,10 @@ func installSourceMode(path, exe string, replaceBinary bool) error {
 		if e = ensureAliasesLocked(); e != nil {
 			return fail(e)
 		}
-		if e = diagnostics.Check(c); e != nil {
-			return fail(e)
+		if !options.restoring {
+			if e = diagnostics.Check(c); e != nil {
+				return fail(e)
+			}
 		}
 	} else {
 		if e = native("systemctl", "daemon-reload"); e != nil {
@@ -339,13 +427,13 @@ func Control(action string) error {
 			if e := trusted("/etc/systemd/system/raymond.service"); e != nil {
 				return e
 			}
-			return native("systemctl", "status", "raymond.service")
+			return showNative("/usr/bin/systemctl", "--no-pager", "status", "raymond.service")
 		}
 		if runtime.GOOS == "darwin" {
 			if e := trusted("/Library/LaunchDaemons/dev.raymond.plist"); e != nil {
 				return e
 			}
-			return native("launchctl", "print", "system/dev.raymond")
+			return showNative("/bin/launchctl", "print", "system/dev.raymond")
 		}
 		return fmt.Errorf("unsupported platform")
 	}
@@ -359,7 +447,8 @@ func Control(action string) error {
 	defer unlock()
 	return controlLocked(action)
 }
-func controlLocked(action string) error {
+func controlLocked(action string) error { return controlMode(action, false) }
+func controlMode(action string, restoring bool) error {
 	if action != "status" {
 		if e := root(); e != nil {
 			return e
@@ -374,8 +463,10 @@ func controlLocked(action string) error {
 			if e != nil {
 				return e
 			}
-			if e = PlatformCheck(c.DNS.Zones...); e != nil {
-				return e
+			if !restoring {
+				if e = PlatformCheck(c.DNS.Zones...); e != nil {
+					return e
+				}
 			}
 			if _, e = net.InterfaceByName("raymond0"); e != nil {
 				if e = native("networkctl", "reload"); e != nil {
@@ -401,7 +492,7 @@ func controlLocked(action string) error {
 		}
 		return native("launchctl", "bootstrap", "system", "/Library/LaunchDaemons/dev.raymond.plist")
 	case "stop":
-		return native("launchctl", "bootout", "system/dev.raymond")
+		return bootout("system/dev.raymond")
 	case "restart":
 		if e := ensureAliasesLocked(); e != nil {
 			return e
@@ -459,7 +550,7 @@ func uninstallMode(preserveBinary bool) error {
 		}
 	case "darwin":
 		if probeNative("launchctl", "print", "system/dev.raymond") == nil {
-			if e = native("launchctl", "bootout", "system/dev.raymond"); e != nil {
+			if e = bootout("system/dev.raymond"); e != nil {
 				return e
 			}
 		}

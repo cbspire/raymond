@@ -28,7 +28,7 @@ func TestDedicatedPort80AndWildcardConflict(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- server.Run(ctx, c) }()
+	go func() { done <- server.Run(ctx, c, nil) }()
 	defer cancel()
 	client := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: time.Second}
 	deadline := time.Now().Add(3 * time.Second)

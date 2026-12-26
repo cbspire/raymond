@@ -49,6 +49,9 @@ func SetupSource(path, exe string) error {
 	if e != nil {
 		return e
 	}
+	if e = CheckActivation(path); e != nil {
+		return e
+	}
 	backup, e := os.MkdirTemp(filepath.Dir(statePath), "upgrade-")
 	if e != nil {
 		return e
@@ -81,10 +84,10 @@ func SetupSource(path, exe string) error {
 	original := e
 	recovery := uninstallLocked()
 	if recovery == nil {
-		recovery = installSourceLocked(oldConfig, oldExe)
+		recovery = installSourceMode(oldConfig, oldExe, installOptions{restoring: true})
 	}
 	if recovery == nil {
-		recovery = controlLocked("start")
+		recovery = controlMode("start", true)
 	}
 	if recovery != nil {
 		return errors.Join(original, fmt.Errorf("recovery failed; previous binary/config retained in %s: %w", backup, recovery))
